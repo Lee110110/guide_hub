@@ -1,0 +1,56 @@
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { ConfigProvider, theme as antdTheme } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import AppLayout from './pages/AppLayout';
+import LoginPage from './pages/Login';
+import OverviewPage from './pages/Overview';
+import GuidesPage from './pages/Guides';
+import GuideDetailPage from './pages/GuideDetail';
+import AttributionPage from './pages/Attribution';
+import RulesPage from './pages/Rules';
+import OrdersPage from './pages/Orders';
+import AfterSalesPage from './pages/AfterSales';
+import WithdrawalsPage from './pages/Withdrawals';
+import CommissionsPage from './pages/Commissions';
+import StatsGuidesPage from './pages/StatsGuides';
+import FeedbacksPage from './pages/Feedbacks';
+import AuditLogsPage from './pages/AuditLogs';
+import { getToken } from './api';
+
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const loc = useLocation();
+  if (!getToken()) return <Navigate to="/login" replace state={{ from: loc }} />;
+  return <>{children}</>;
+}
+
+export default function App() {
+  return (
+    <ConfigProvider locale={zhCN}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route index element={<OverviewPage />} />
+          <Route path="guides" element={<GuidesPage />} />
+          <Route path="guides/:id" element={<GuideDetailPage />} />
+          <Route path="attribution" element={<AttributionPage />} />
+          <Route path="rules" element={<RulesPage />} />
+          <Route path="orders" element={<OrdersPage />} />
+          <Route path="after-sales" element={<AfterSalesPage />} />
+          <Route path="withdrawals" element={<WithdrawalsPage />} />
+          <Route path="commissions" element={<CommissionsPage />} />
+          <Route path="stats-guides" element={<StatsGuidesPage />} />
+          <Route path="feedbacks" element={<FeedbacksPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </ConfigProvider>
+  );
+}

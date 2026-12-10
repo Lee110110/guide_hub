@@ -1,0 +1,20 @@
+{
+  "name": "guide-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "听着游 · 导游合作管理与分成应用（运营后台 + 导游工作台 + 分销服务端）",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter @guide-hub/server dev",
+    "dev:admin": "pnpm --filter @guide-hub/admin dev",
+    "dev:guide": "pnpm --filter @guide-hub/guide dev",
+    "seed": "pnpm --filter @guide-hub/server seed",
+    "acceptance": "pnpm --filter @guide-hub/server acceptance",
+    "build": "pnpm --filter @guide-hub/server build && pnpm --filter @guide-hub/admin build && pnpm --filter @guide-hub/guide build"
+  }
+}
