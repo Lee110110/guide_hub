@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { hashPassword } from './auth.js';
 import { createGuide } from './domain/guides.js';
 import { recordScan, bindUser, recordRegistration } from './domain/bindings.js';
+import { bindGuideWechat } from './domain/guides.js';
 import { onOrderPaid, markOrderFlag } from './domain/orders.js';
 import { registerAfterSale, completeAfterSale } from './domain/afterSales.js';
 import { applyWithdrawal, approveWithdrawal, payWithdrawal } from './domain/withdrawals.js';
@@ -62,6 +63,8 @@ function fullSeed(db: DB): void {
     { displayName: '王强', phone: '13800000003', scenicAreas: ['八达岭长城'], operatorName: '运营小李', username: '13800000003' },
     'seed'
   );
+  // 张伟预绑定收款微信（演示"已绑定"状态；李婷/王强留未绑定，演示绑定引导流程）
+  bindGuideWechat(db, zhang.guide.id, { name: '张伟', mode: 'mock' });
   db.prepare(
     `INSERT INTO guide_status_history (guide_id, from_status, to_status, reason, operator, created_at)
      VALUES (?, 'active', 'paused', '线下带团投诉核实中，暂停新增推广', 'operator', ?)`

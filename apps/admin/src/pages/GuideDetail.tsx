@@ -62,6 +62,24 @@ export default function GuideDetailPage() {
     });
   };
 
+  const unbindWechat = () => {
+    modal.confirm({
+      title: '客服解绑收款微信？',
+      content: '仅用于导游申诉/被盗号等场景。解绑后导游需重新绑定才可提现，操作将留痕。',
+      okText: '确认解绑',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          const d = await api('DELETE', `/api/admin/guides/${id}/wechat`);
+          setData(d);
+          message.success('已解绑（留痕）');
+        } catch (e: any) {
+          message.error(e.message);
+        }
+      },
+    });
+  };
+
   const saveEdit = async () => {
     const v = await editForm.validateFields();
     await api('PATCH', `/api/admin/guides/${id}`, {
@@ -220,6 +238,16 @@ export default function GuideDetailPage() {
                 <Descriptions.Item label="听着游用户编号">
                   {data.account.platformUserId || '—'}
                 </Descriptions.Item>
+                <Descriptions.Item label="收款微信">
+                  {data.account.wxOpenid ? (
+                    <>
+                      {data.account.wxName}（{data.account.wxOpenid.slice(0, 6)}****{data.account.wxOpenid.slice(-4)} ·{' '}
+                      {ts2str(data.account.wxBoundAt)} 绑定）
+                    </>
+                  ) : (
+                    <span style={{ color: '#fa8c16' }}>未绑定（未绑定不可提现）</span>
+                  )}
+                </Descriptions.Item>
                 <Descriptions.Item label="强制改密">
                   {data.account.mustChangePassword ? '是（未改初始密码）' : '否'}
                 </Descriptions.Item>
@@ -231,6 +259,11 @@ export default function GuideDetailPage() {
             <Button block style={{ marginTop: 12 }} onClick={resetPassword}>
               重置初始密码
             </Button>
+            {data.account?.wxOpenid && (
+              <Button block danger style={{ marginTop: 8 }} onClick={unbindWechat}>
+                客服解绑收款微信
+              </Button>
+            )}
           </Card>
 
           <Card title="合作记录" size="small" style={{ marginTop: 16 }}>

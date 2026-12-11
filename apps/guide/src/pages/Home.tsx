@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Toast } from 'antd-mobile';
+import { Toast, Dialog } from 'antd-mobile';
 import { RightOutline } from 'antd-mobile-icons';
-import { api, fen2yuan } from '../api';
+import { api, fen2yuan, setToken } from '../api';
 
 export default function HomePage() {
   const nav = useNavigate();
@@ -40,6 +40,22 @@ export default function HomePage() {
 
   return (
     <div style={{ padding: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+        <span
+          onClick={() =>
+            Dialog.confirm({
+              title: '退出登录？',
+              onConfirm: () => {
+                setToken(null);
+                nav('/login', { replace: true });
+              },
+            })
+          }
+          style={{ color: '#999', fontSize: 12, padding: '2px 8px' }}
+        >
+          退出登录
+        </span>
+      </div>
       <div style={{ background: 'linear-gradient(135deg,#ff7a2f,#ff9a52)', borderRadius: 16, padding: 20, color: '#fff' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <div>

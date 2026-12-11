@@ -8,6 +8,7 @@ import OrdersPage from './pages/Orders';
 import WithdrawalsPage from './pages/Withdrawals';
 import RulesPage from './pages/Rules';
 import FeedbackPage from './pages/Feedback';
+import WeChatPage from './pages/WeChat';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="withdrawals" element={<WithdrawalsPage />} />
         <Route path="rules" element={<RulesPage />} />
+        <Route path="wechat" element={<WeChatPage />} />
         <Route path="feedback" element={<FeedbackPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

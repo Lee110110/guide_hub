@@ -26,6 +26,10 @@ export const config = {
   get transferAdapter(): 'mock' | 'wechat' {
     return process.env.TRANSFER_ADAPTER === 'wechat' ? 'wechat' : 'mock';
   },
+  /** 收款微信授权模式：mock（演示）/ wechat（公众号网页授权，需已认证服务号） */
+  get wechatAuthMode(): 'mock' | 'wechat' {
+    return process.env.WECHAT_AUTH_MODE === 'wechat' ? 'wechat' : 'mock';
+  },
   get dbFile(): string {
     return process.env.GUIDE_HUB_DB || path.join(ROOT, 'data', 'guide-hub.db');
   },

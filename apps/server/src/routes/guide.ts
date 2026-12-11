@@ -13,6 +13,7 @@ import {
   listWithdrawals,
   withdrawalTransfers,
 } from '../domain/withdrawals.js';
+import { getGuideWechat, bindGuideWechat } from '../domain/guides.js';
 import { ruleAt, resolveRule } from '../domain/orders.js';
 import { money, config, nowTs } from '../config.js';import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -152,6 +153,39 @@ export function guideRouter(db: DB): express.Router {
       noCommissionReason: o.no_commission_reason,
     }));
     ok(res, visible);
+  });
+
+  // ---------- 收款微信（提现打款至微信零钱的收款身份） ----------
+  r.get('/me/wechat', (req, res) => {
+    const g = withGuide(req);
+    const w = getGuideWechat(db, g.id);
+    // 前端展示掩码，完整 openId 只在服务端与后台
+    if (w.bound) {
+      ok(res, {
+        bound: true,
+        wxName: w.wxName,
+        wxOpenidMasked: w.wxOpenid!.slice(0, 6) + '****' + w.wxOpenid!.slice(-4),
+        boundAt: w.boundAt,
+      });
+    } else {
+      ok(res, { bound: false });
+    }
+  });
+
+  r.post('/me/wechat', (req, res) => {
+    const g = withGuide(req);
+    const { name, code } = req.body ?? {};
+    try {
+      const out = bindGuideWechat(db, g.id, { name: String(name ?? ''), code, mode: config.wechatAuthMode });
+      ok(res, {
+        bound: true,
+        wxName: out.wxName,
+        wxOpenidMasked: out.wxOpenid.slice(0, 6) + '****' + out.wxOpenid.slice(-4),
+        boundAt: out.boundAt,
+      });
+    } catch (e: any) {
+      fail(res, 400, 40004, e.message);
+    }
   });
 
   const applySchema = z.object({ note: z.string().max(100).optional() });

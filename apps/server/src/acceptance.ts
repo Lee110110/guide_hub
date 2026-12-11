@@ -191,7 +191,12 @@ async function main() {
     await api('POST', '/api/integration/order-paid', { orderNo: 'A07-2', userId: 'u-a07', orderType: 'base', paidFen: 2000, paidAt: Date.now() - 20 * day, benefitOpened: true, channelSettled: true }, integ);
     const gBLogin = unwrap(await api('POST', '/api/guide/auth/login', { username: '13900000002', password: gB.initialPassword }));
     const gBh = { authorization: `Bearer ${gBLogin.token}` };
+    // 收款身份闸门：未绑定收款微信 → 拒绝提现；绑定（mock 模式）后放行
+    const noWechat = await api('POST', '/api/guide/me/withdrawals', {}, gBh);
+    const noWechatMsg = String(noWechat.data?.message ?? '');
+    await api('POST', '/api/guide/me/wechat', { name: '导游B' }, gBh);
     const w1 = unwrap(await api('POST', '/api/guide/me/withdrawals', { note: '[unknown-fail]' }, gBh));
+    check('A07', '未绑定收款微信拦截提现，绑定后放行', noWechat.status === 400 && noWechatMsg.includes('收款微信') && w1.status === 'reviewing', `status=${noWechat.status} msg=${noWechatMsg}`);
     const dupApply = await api('POST', '/api/guide/me/withdrawals', {}, gBh);
     check('A07', '重复提交被阻止', w1.status === 'reviewing' && dupApply.status === 400, `${w1.status}/${dupApply.status}`);
     await api('POST', `/api/admin/withdrawals/${w1.id}/approve`, {}, admin);

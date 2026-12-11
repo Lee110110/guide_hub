@@ -30,6 +30,11 @@ function migrate(db: DB): void {
   if (!hasColumn('rule_versions', 'attribute_days')) {
     db.exec('ALTER TABLE rule_versions ADD COLUMN attribute_days INTEGER');
   }
+  if (!hasColumn('guide_accounts', 'wx_openid')) {
+    db.exec('ALTER TABLE guide_accounts ADD COLUMN wx_openid TEXT');
+    db.exec('ALTER TABLE guide_accounts ADD COLUMN wx_name TEXT');
+    db.exec('ALTER TABLE guide_accounts ADD COLUMN wx_bound_at INTEGER');
+  }
   // 回填：历史绑定的访客 ID 记录在依据文本里（首次扫码（访客 xxx，时间，导游码）），解析出来便于按访客反查
   const rows = db
     .prepare("SELECT id, source_ref FROM bindings WHERE visitor_id IS NULL AND source_ref LIKE '首次扫码（访客 %'")

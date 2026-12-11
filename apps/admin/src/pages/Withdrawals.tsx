@@ -113,7 +113,13 @@ export default function WithdrawalsPage() {
           { title: '申请号', dataIndex: 'withdraw_no' },
           { title: '导游', render: (_, r) => `${r.guide_no} ${r.guide_name}` },
           { title: '金额（元）', render: (_, r) => fen2yuan(r.amount_fen) },
-          { title: '收款身份', dataIndex: 'guide_phone' },
+          {
+            title: '收款身份',
+            render: (_, r) =>
+              r.wx_openid
+                ? `${r.wx_name ?? ''}（${String(r.wx_openid).slice(0, 6)}****${String(r.wx_openid).slice(-4)}）`
+                : `${r.guide_phone}（未绑微信）`,
+          },
           {
             title: '状态',
             dataIndex: 'status',

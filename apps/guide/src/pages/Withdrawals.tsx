@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
 import { Button, Toast, Dialog, Input, List } from 'antd-mobile';
+import { useNavigate } from 'react-router-dom';
 import { api, fen2yuan, ts2str, WITHDRAWAL_STATUS } from '../api';
 
 export default function WithdrawalsPage() {
+  const nav = useNavigate();
   const [w, setW] = useState<any>(null);
+  const [wechat, setWechat] = useState<any>(null);
   const [rows, setRows] = useState<any[]>([]);
   const [note, setNote] = useState('');
 
   const load = async () => {
     try {
-      const [wallet, list] = await Promise.all([
+      const [wallet, list, wc] = await Promise.all([
         api('GET', '/api/guide/me/wallet'),
         api('GET', '/api/guide/me/withdrawals'),
+        api('GET', '/api/guide/me/wechat'),
       ]);
       setW(wallet);
       setRows(list);
+      setWechat(wc);
     } catch (e: any) {
       Toast.show(e.message);
     }
@@ -25,7 +30,8 @@ export default function WithdrawalsPage() {
 
   if (!w) return null;
   const b = w.balances;
-  const canApply = b.withdrawableFen >= 1000;
+  const wechatBound = !!wechat?.bound;
+  const canApply = b.withdrawableFen >= 1000 && wechatBound;
   const activeExists = rows.some((r) => ['reviewing', 'transferring', 'unknown', 'on_hold'].includes(r.status));
 
   const apply = () => {
@@ -54,13 +60,45 @@ export default function WithdrawalsPage() {
         </div>
       </div>
 
+      {!wechatBound && (
+        <div
+          onClick={() => nav('/wechat')}
+          style={{
+            background: '#fff7e8',
+            border: '1px solid #ffd591',
+            borderRadius: 12,
+            padding: 14,
+            marginTop: 12,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, color: '#d46b08', fontSize: 14 }}>尚未绑定收款微信</div>
+            <div style={{ fontSize: 12, color: '#8c6239', marginTop: 4 }}>
+              提现将打款至微信零钱，请先完成绑定与实名校验
+            </div>
+          </div>
+          <Button size="small" color="primary" onClick={() => nav('/wechat')}>
+            去绑定
+          </Button>
+        </div>
+      )}
+
       <div style={{ background: '#fff', borderRadius: 12, padding: 12, marginTop: 12 }}>
         <div style={{ fontSize: 13, color: '#666', marginBottom: 8 }}>给平台的备注（可不填）</div>
         <Input value={note} onChange={setNote} placeholder="如收款身份说明" clearable />
       </div>
 
       <Button color="primary" block size="large" style={{ marginTop: 12 }} disabled={!canApply || activeExists} onClick={apply}>
-        {activeExists ? '已有处理中的申请' : canApply ? `申请提现 ¥${fen2yuan(b.withdrawableFen)}` : '满 10 元可提现'}
+        {activeExists
+          ? '已有处理中的申请'
+          : !wechatBound
+            ? '请先绑定收款微信'
+            : canApply
+              ? `申请提现 ¥${fen2yuan(b.withdrawableFen)}`
+              : '满 10 元可提现'}
       </Button>
 
       <div style={{ marginTop: 8, fontSize: 12, color: '#999', textAlign: 'center' }}>

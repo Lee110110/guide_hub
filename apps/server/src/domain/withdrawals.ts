@@ -15,6 +15,11 @@ export function applyWithdrawal(db: DB, guideId: number, note: string): any {
   if (guide.status === 'terminated' && !guide.allow_withdrawal) {
     throw new Error('合作已终止且提现权限已关闭，无法申请提现');
   }
+  // 收款身份闸门：微信零钱直连模式下打款对象是 openId，未绑定收款微信不允许提现
+  const acc = db.prepare('SELECT wx_openid, wx_name FROM guide_accounts WHERE guide_id = ?').get(guideId) as any;
+  if (!acc || !acc.wx_openid) {
+    throw new Error('尚未绑定收款微信，请先在「绑定收款微信」完成绑定（提现将打款至绑定的微信零钱）');
+  }
   const active = db
     .prepare(`SELECT id FROM withdrawals WHERE guide_id = ? AND status IN (${ACTIVE_STATUSES.map(() => '?').join(',')})`)
     .get(...ACTIVE_STATUSES, guideId);
@@ -165,6 +170,9 @@ export function resumeOnHold(db: DB, id: number, admin: string): any {
 }
 
 function getPayeeIdentity(db: DB, guideId: number): string {
+  // 打款收款人：绑定的收款微信（实名 + openId）；未绑定时回退联系电话（mock 过渡）
+  const acc = db.prepare('SELECT wx_name, wx_openid FROM guide_accounts WHERE guide_id = ?').get(guideId) as any;
+  if (acc?.wx_openid) return `${acc.wx_name || '导游'} <${acc.wx_openid}>`;
   const g = db.prepare('SELECT * FROM guides WHERE id = ?').get(guideId) as any;
   return g?.phone || `guide-${guideId}`;
 }
@@ -183,8 +191,10 @@ export function listWithdrawals(db: DB, opts: { guideId?: number; status?: strin
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   return db
     .prepare(
-      `SELECT w.*, g.guide_no, g.display_name AS guide_name, g.phone
-       FROM withdrawals w LEFT JOIN guides g ON g.id = w.guide_id
+      `SELECT w.*, g.guide_no, g.display_name AS guide_name, g.phone, ga.wx_name, ga.wx_openid
+       FROM withdrawals w
+       LEFT JOIN guides g ON g.id = w.guide_id
+       LEFT JOIN guide_accounts ga ON ga.guide_id = w.guide_id
        ${where} ORDER BY w.id DESC LIMIT 500`
     )
     .all(...params);

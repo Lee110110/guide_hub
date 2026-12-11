@@ -24,7 +24,7 @@ export default function AppLayout() {
 
   const activeKey = tabs.some((t) => t.key === loc.pathname) ? loc.pathname : '/';
 
-  const hideTabBar = ['/withdrawals', '/rules'].includes(loc.pathname);
+  const hideTabBar = ['/withdrawals', '/rules', '/wechat'].includes(loc.pathname);
 
   return (
     <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', position: 'relative' }}>
@@ -33,21 +33,23 @@ export default function AppLayout() {
           <NavBar
             onBack={() => nav('/')}
             right={
-              loc.pathname === '/' ? (
-                <span onClick={() => Dialog.confirm({
-                  title: '退出登录？',
-                  onConfirm: () => {
-                    setToken(null);
-                    nav('/login', { replace: true });
-                  },
-                })}>
-                  退出
-                </span>
-              ) : null
+              <span
+                onClick={() =>
+                  Dialog.confirm({
+                    title: '退出登录？',
+                    onConfirm: () => {
+                      setToken(null);
+                      nav('/login', { replace: true });
+                    },
+                  })
+                }
+              >
+                退出
+              </span>
             }
           >
             {tabs.find((t) => t.key === loc.pathname)?.title ??
-              ({ '/withdrawals': '提现', '/rules': '合作规则' } as any)[loc.pathname] ??
+              ({ '/withdrawals': '提现', '/rules': '合作规则', '/wechat': '绑定收款微信' } as any)[loc.pathname] ??
               ''}
           </NavBar>
         )}

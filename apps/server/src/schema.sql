@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS guide_accounts (
   username TEXT NOT NULL UNIQUE,                   -- 登录名（默认手机号）
   password_hash TEXT NOT NULL,
   platform_user_id TEXT,                            -- 绑定的听着游用户内部编号（识别导游本人自购）
+  wx_openid TEXT,                                   -- 收款微信 openId（提现打款至微信零钱的收款人）
+  wx_name TEXT,                                     -- 收款实名（打款实名校验用）
+  wx_bound_at INTEGER,                              -- 收款微信绑定时间（变更需走客服解绑）
   must_change_password INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'enabled',           -- enabled | disabled
   last_login_at INTEGER,

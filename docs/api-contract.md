@@ -25,6 +25,7 @@
 - `POST /guides/:id/status` `{to: active|paused|terminated, reason, allowWithdrawal?}` → 详情（状态流转：active↔paused、→terminated 终态）
 - `POST /guides/:id/reset-password` → `{username, initialPassword}`
 - `PATCH /guides/:id/account` `{platformUserId}` → 绑定听着游用户内部编号（识别自购）
+- `DELETE /guides/:id/wechat` — 客服解绑收款微信（申诉/被盗号处理路径，留痕）
 - `GET /guides/:id/qrcode.png` → 专属码 PNG 图片
 - `GET /guides/:id/stats?range=today|last7|total|custom&from=&to=` → 单导游统计
 
@@ -78,6 +79,8 @@
 - `POST /auth/login` `{username, password}` → `{token, mustChangePassword, guideNo, displayName}`
 - `POST /auth/change-password` `{oldPassword, newPassword}`
 - `GET /me` → `{guideNo, displayName, status, operatorName}`
+- `GET /me/wechat` → `{bound, wxName?, wxOpenidMasked?, boundAt?}` — 收款微信状态
+- `POST /me/wechat` `{name, code?}` → 绑定收款微信（实名姓名 + 授权码）。已绑定一律拒绝（变更走客服解绑）；正式模式 `WECHAT_AUTH_MODE=wechat` 时 code 换 openId，mock 模式生成模拟 openId
 - `GET /me/wallet` → `{balances{pendingSettleFen,withdrawableFen,frozenFen,pendingDeductFen,occupiedFen,paidOutFen}, todayValidDeals, totalValidDeals}`
 - `GET /me/stats?range=today|last7|total`
 - `GET /me/card` → `{code, url, guideNo, displayName}` | `GET /me/card/qrcode.png`

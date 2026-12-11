@@ -13,6 +13,7 @@ import {
   resetGuidePassword,
   setGuidePlatformUserId,
   getGuide,
+  unbindGuideWechat,
 } from '../domain/guides.js';
 import { manualBind, attributionQuery } from '../domain/bindings.js';
 import { listOrders, markOrderFlag } from '../domain/orders.js';
@@ -177,6 +178,17 @@ export function adminRouter(db: DB): express.Router {
       logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.bind_platform_user', String(req.params.id), {
         platformUserId,
       });
+      ok(res, guideDetail(db, Number(req.params.id)));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // 客服解绑收款微信（导游申诉/被盗号后的处理路径，留痕）
+  r.delete('/guides/:id/wechat', (req, res) => {
+    try {
+      unbindGuideWechat(db, Number(req.params.id), req.adminAuth!.username);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.unbind_wechat', String(req.params.id), {});
       ok(res, guideDetail(db, Number(req.params.id)));
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
