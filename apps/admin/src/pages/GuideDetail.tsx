@@ -5,6 +5,9 @@ import {
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, fen2yuan, ts2str, GUIDE_STATUS } from '../api';
 
+// 导游档案 = 线下物料运营工具（管人管卡管印刷管跟进记录），不管分成。
+// 分成数据请到「用户分佣」页查该导游关联的用户。
+
 export default function GuideDetailPage() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -29,13 +32,12 @@ export default function GuideDetailPage() {
 
   if (!data) return null;
   const g = data.guide;
-  const bal = data.balances ?? {};
 
   const changeStatus = () => {
     const v = statusForm.getFieldsValue();
     modal.confirm({
       title: `确认${v.to === 'active' ? '恢复合作' : v.to === 'paused' ? '暂停新增推广' : '终止合作'}？`,
-      content: v.to === 'terminated' ? '终止为终态；历史佣金继续结算，是否保留提现权限可在下方勾选。' : '',
+      content: v.to === 'terminated' ? '终止为终态；历史佣金继续结算。' : '',
       onOk: async () => {
         await api('POST', `/api/admin/guides/${id}/status`, v);
         message.success('状态已变更');
@@ -58,24 +60,6 @@ export default function GuideDetailPage() {
             </div>
           ),
         });
-      },
-    });
-  };
-
-  const unbindWechat = () => {
-    modal.confirm({
-      title: '客服解绑收款微信？',
-      content: '仅用于导游申诉/被盗号等场景。解绑后导游需重新绑定才可提现，操作将留痕。',
-      okText: '确认解绑',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          const d = await api('DELETE', `/api/admin/guides/${id}/wechat`);
-          setData(d);
-          message.success('已解绑（留痕）');
-        } catch (e: any) {
-          message.error(e.message);
-        }
       },
     });
   };
@@ -112,23 +96,18 @@ export default function GuideDetailPage() {
         <Tag color={GUIDE_STATUS[g.status]?.color} style={{ fontSize: 14, padding: '2px 10px' }}>
           {GUIDE_STATUS[g.status]?.text}
         </Tag>
-        {g.status === 'terminated' && !g.allow_withdrawal && <Tag color="red">提现权限已关闭</Tag>}
       </Space>
 
-      {data.applicableRule && (
-        <Alert
-          style={{ marginBottom: 16 }}
-          type="info"
-          showIcon
-          message={`当前规则：一级 ${(data.applicableRule?.level1Bps / 100).toFixed(0)}% + 二级 ${(data.applicableRule?.level2Bps / 100).toFixed(0)}% · 等待期 ${data.applicableRule?.waitingDays} 天 · 锁客期 ${
-            data.applicableRule?.attributeDays == null ? '永久' : `${data.applicableRule?.attributeDays} 天`
-          } · 生效 ${ts2str(data.applicableRule?.effectiveFrom)}`}
-        />
-      )}
+      <Alert
+        style={{ marginBottom: 16 }}
+        type="info"
+        showIcon
+        message="导游档案已降级为线下物料运营工具（管人管卡管印刷管跟进）；分成数据请到「用户分佣」页查该导游关联的用户。"
+      />
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
         <div>
-          <Card title="导游档案" size="small">
+          <Card title="导游档案（物料运营）" size="small">
             <Form form={editForm} layout="vertical" onFinish={saveEdit}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <Form.Item name="displayName" label="展示名">
@@ -150,30 +129,7 @@ export default function GuideDetailPage() {
             </Form>
           </Card>
 
-          <Card title="资金池" size="small" style={{ marginTop: 16 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-              {[
-                ['待结算', bal.pending_settle_fen, '#fa8c16'],
-                ['分账中', bal.sharing_fen, '#1677ff'],
-                ['已分账', bal.shared_fen, '#52c41a'],
-                ['冻结', bal.frozen_fen, '#ff4d4f'],
-                ['待抵扣', bal.pending_deduct_fen, '#722ed1'],
-              ].map(([label, fen, color]: any) => (
-                <div key={label} style={{ padding: 10, background: '#fafafa', borderRadius: 8 }}>
-                  <div style={{ color: '#999', fontSize: 12 }}>{label}</div>
-                  <div style={{ fontSize: 16, fontWeight: 700, color }}>¥{fen2yuan(fen)}</div>
-                </div>
-              ))}
-            </div>
-            <Alert
-              style={{ marginTop: 12 }}
-              type="info"
-              showIcon
-              message="待结算 = 微信侧冻结未发起分账；待抵扣 = 分账回退失败的追缴。所有变动见佣金流水。"
-            />
-          </Card>
-
-          <Card title="合作状态变更" size="small" style={{ marginTop: 16 }}>
+          <Card title="跟进状态变更" size="small" style={{ marginTop: 16 }}>
             <Form form={statusForm} layout="inline" onFinish={changeStatus}>
               <Form.Item name="to" initialValue="paused" style={{ width: 160 }}>
                 <Input readOnly placeholder="状态" />
@@ -186,7 +142,7 @@ export default function GuideDetailPage() {
                   恢复合作
                 </Button>
                 <Button onClick={() => { statusForm.setFieldValue('to', 'paused'); statusForm.submit(); }}>
-                  暂停新增推广
+                  暂停推广
                 </Button>
                 <Button
                   danger
@@ -210,62 +166,8 @@ export default function GuideDetailPage() {
               ]}
             />
           </Card>
-        </div>
 
-        <div>
-          <Card title="专属码与手卡" size="small">
-            {data.card ? (
-              <div style={{ textAlign: 'center' }}>
-                <Image width={200} src={`/api/admin/guides/${id}/qrcode.png`} preview={false} />
-                <div style={{ fontSize: 20, fontWeight: 700, margin: '8px 0' }}>{g.display_name}</div>
-                <div style={{ color: '#999' }}>
-                  {g.guide_no} · 专属码 {data.card.code}
-                </div>
-                <Button type="primary" block style={{ marginTop: 12 }} onClick={downloadQr}>
-                  下载专属码 PNG
-                </Button>
-              </div>
-            ) : (
-              <Alert type="warning" message="未生成专属码" />
-            )}
-          </Card>
-
-          <Card title="工作台账号" size="small" style={{ marginTop: 16 }}>
-            {data.account ? (
-              <Descriptions column={1} size="small">
-                <Descriptions.Item label="登录名">{data.account.username}</Descriptions.Item>
-                <Descriptions.Item label="听着游用户编号">
-                  {data.account.platformUserId || '—'}
-                </Descriptions.Item>
-                <Descriptions.Item label="收款微信">
-                  {data.account.wxOpenid ? (
-                    <>
-                      {data.account.wxName}（{data.account.wxOpenid.slice(0, 6)}****{data.account.wxOpenid.slice(-4)} ·{' '}
-                      {ts2str(data.account.wxBoundAt)} 绑定）
-                    </>
-                  ) : (
-                    <span style={{ color: '#fa8c16' }}>未绑定（未绑定不可提现）</span>
-                  )}
-                </Descriptions.Item>
-                <Descriptions.Item label="强制改密">
-                  {data.account.mustChangePassword ? '是（未改初始密码）' : '否'}
-                </Descriptions.Item>
-                <Descriptions.Item label="最近登录">{ts2str(data.account.lastLoginAt)}</Descriptions.Item>
-              </Descriptions>
-            ) : (
-              <Alert type="warning" message="无账号" />
-            )}
-            <Button block style={{ marginTop: 12 }} onClick={resetPassword}>
-              重置初始密码
-            </Button>
-            {data.account?.wxOpenid && (
-              <Button block danger style={{ marginTop: 8 }} onClick={unbindWechat}>
-                客服解绑收款微信
-              </Button>
-            )}
-          </Card>
-
-          <Card title="合作记录" size="small" style={{ marginTop: 16 }}>
+          <Card title="跟进记录" size="small" style={{ marginTop: 16 }}>
             {(data.cooperationNotes ?? []).length === 0 && <div style={{ color: '#999' }}>暂无</div>}
             {(data.cooperationNotes ?? []).map((n: any, i: number) => (
               <div key={i} style={{ marginBottom: 8 }}>
@@ -273,6 +175,56 @@ export default function GuideDetailPage() {
                 <div>{n.text}</div>
               </div>
             ))}
+          </Card>
+        </div>
+
+        <div>
+          <Card title="手卡物料" size="small">
+            {data.card ? (
+              <div style={{ textAlign: 'center' }}>
+                <Image width={200} src={`/api/admin/guides/${id}/qrcode.png`} preview={false} />
+                <div style={{ fontSize: 20, fontWeight: 700, margin: '8px 0' }}>{g.display_name}</div>
+                <div style={{ color: '#999' }}>
+                  {g.guide_no} · 邀请码 {data.card.code}
+                </div>
+                <Button type="primary" block style={{ marginTop: 12 }} onClick={downloadQr}>
+                  下载邀请码 PNG
+                </Button>
+              </div>
+            ) : (
+              <Alert type="warning" message="未生成邀请码" />
+            )}
+          </Card>
+
+          <Card title="工作台账号（可选）" size="small" style={{ marginTop: 16 }}>
+            {data.account ? (
+              <Descriptions column={1} size="small">
+                <Descriptions.Item label="登录名">{data.account.username}</Descriptions.Item>
+                <Descriptions.Item label="关联用户编号">
+                  {data.account.platformUserId || '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label="强制改密">
+                  {data.account.mustChangePassword ? '是（未改初始密码）' : '否'}
+                </Descriptions.Item>
+                <Descriptions.Item label="最近登录">{ts2str(data.account.lastLoginAt)}</Descriptions.Item>
+              </Descriptions>
+            ) : (
+              <Alert type="warning" message="无账号（可选，仅用于工作台登录）" />
+            )}
+            {data.account && (
+              <Button block style={{ marginTop: 12 }} onClick={resetPassword}>
+                重置初始密码
+              </Button>
+            )}
+            {data.user && (
+              <Button
+                block
+                style={{ marginTop: 8 }}
+                onClick={() => nav('/users')}
+              >
+                查看关联用户分佣数据
+              </Button>
+            )}
           </Card>
         </div>
       </div>
