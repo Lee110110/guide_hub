@@ -1,27 +1,58 @@
 import { useEffect, useState } from 'react';
-import { Card, Table, Input, Tag, Descriptions, Button, App as AntApp, Space, Modal, Form, Alert } from 'antd';
+import { Card, Table, Input, Tag, Descriptions, App as AntApp, Space, Alert } from 'antd';
 import { api, fen2yuan, ts2str, COMMISSION_STATUS } from '../api';
 
-// 用户分佣查询：按用户查邀请链、邀请码、余额、佣金明细
+// 用户分佣：默认显示用户列表（有佣金/有邀请的优先），点击行展开详情；也可搜索
 export default function UsersPage() {
   const [userId, setUserId] = useState<string>('');
   const [result, setResult] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [list, setList] = useState<any[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const { message } = AntApp.useApp();
 
-  const search = async () => {
-    if (!userId.trim()) return message.warning('请输入用户编号');
-    setLoading(true);
+  const loadList = async () => {
+    setListLoading(true);
     try {
-      const r = await api('GET', `/api/admin/users/${encodeURIComponent(userId.trim())}`);
+      const rows = await api('GET', '/api/admin/stats/users?range=total');
+      // 按有佣金的排前面
+      setList(
+        (rows ?? []).sort((a: any, b: any) => {
+          const aC = (a.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
+          const bC = (b.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
+          return bC - aC;
+        })
+      );
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setListLoading(false);
+    }
+  };
+
+  const loadDetail = async (uid: string) => {
+    setDetailLoading(true);
+    try {
+      const r = await api('GET', `/api/admin/users/${encodeURIComponent(uid)}`);
       setResult(r);
     } catch (e: any) {
       message.error(e.message);
       setResult(null);
     } finally {
-      setLoading(false);
+      setDetailLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadList();
+  }, []);
+
+  const search = async () => {
+    if (!userId.trim()) return message.warning('请输入用户编号');
+    loadDetail(userId.trim());
+  };
+
+  const totalComm = (u: any) => (u.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
 
   return (
     <div>
@@ -29,7 +60,7 @@ export default function UsersPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="按用户编号查询邀请链、邀请码、分佣余额与佣金明细。用户在听着游小程序注册后即有数据。"
+        message="点击用户行查看邀请链、邀请码、分佣余额与佣金明细。正式环境用户数据由听着游小程序注册后自动同步。"
       />
       <Space style={{ marginBottom: 16 }}>
         <Input.Search
@@ -39,10 +70,55 @@ export default function UsersPage() {
           onSearch={search}
           style={{ width: 300 }}
           enterButton
-          loading={loading}
+          loading={detailLoading}
         />
       </Space>
 
+      {/* 用户列表（默认展示，点击查详情） */}
+      <Card title={`用户列表（${list.length}）`} size="small" style={{ marginBottom: 16 }}>
+        <Table
+          size="small"
+          rowKey="userId"
+          loading={listLoading}
+          dataSource={list}
+          pagination={{ pageSize: 15, showTotal: (t: number) => `共 ${t} 个用户` }}
+          onRow={(r) => ({
+            onClick: () => {
+              setUserId(r.userId);
+              loadDetail(r.userId);
+            },
+            style: { cursor: 'pointer' },
+          })}
+          columns={[
+            { title: '用户编号', dataIndex: 'userId', width: 120 },
+            { title: '姓名', dataIndex: 'name', width: 80, render: (v) => v || '—' },
+            {
+              title: '邀请码',
+              dataIndex: 'inviteCode',
+              width: 90,
+              render: (v) => <Tag color="orange">{v}</Tag>,
+            },
+            { title: 'openId', width: 100, render: (_, r) => (r.openid ? `${String(r.openid).slice(0, 6)}****` : '—') },
+            { title: '邀请人数', dataIndex: 'inviteeCount', width: 80 },
+            { title: '佣金条数', width: 80, render: (_, r) => totalComm(r) },
+            {
+              title: '资金池',
+              render: (_, r) => {
+                const b = r.balances ?? {};
+                return (
+                  <span style={{ fontSize: 12 }}>
+                    待结算 ¥{fen2yuan(b.pending_settle_fen)} · 分账中 ¥{fen2yuan(b.sharing_fen)} · 已分账 ¥{fen2yuan(b.shared_fen)}
+                    {(b.frozen_fen ?? 0) > 0 && ` · 冻结 ¥${fen2yuan(b.frozen_fen)}`}
+                    {(b.pending_deduct_fen ?? 0) > 0 && ` · 待抵扣 ¥${fen2yuan(b.pending_deduct_fen)}`}
+                  </span>
+                );
+              },
+            },
+          ]}
+        />
+      </Card>
+
+      {/* 选中用户详情 */}
       {result && (
         <>
           <Card title={`用户 ${result.user.user_id}`} size="small">

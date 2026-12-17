@@ -169,6 +169,7 @@ export function perUserTable(db: DB, input: RangeInput) {
       ).n,
       ...m,
       balances: p.balances,
+      commissionCounts: p.commissionCounts,
     };
   });
 }
