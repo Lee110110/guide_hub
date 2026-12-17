@@ -1,4 +1,5 @@
 // 种子数据：seedBase 供验收脚本复用（管理员 + 规则），full seed 生成可直接演示的数据。
+// 分账模式：佣金经微信支付分账打到导游零钱（10% 上限内）；无提现动作。
 // 用法：pnpm seed [--force]  (--force 删除现有库重建)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,11 +7,10 @@ import { openDb, type DB } from './db.js';
 import { config } from './config.js';
 import { hashPassword } from './auth.js';
 import { createGuide } from './domain/guides.js';
-import { recordScan, bindUser, recordRegistration } from './domain/bindings.js';
-import { bindGuideWechat } from './domain/guides.js';
+import { ensureUser, getUser, bindUser, recordRegistration } from './domain/bindings.js';
+import { runSettlementScan } from './domain/commissions.js';
 import { onOrderPaid, markOrderFlag } from './domain/orders.js';
 import { registerAfterSale, completeAfterSale } from './domain/afterSales.js';
-import { applyWithdrawal, approveWithdrawal, payWithdrawal } from './domain/withdrawals.js';
 
 const DAY = 86_400_000;
 
@@ -25,9 +25,10 @@ export function seedBase(db: DB): void {
       'INSERT INTO admin_users (username, password_hash, display_name, role, created_at) VALUES (?,?,?,?,?)'
     ).run(u.username, hashPassword(u.password), u.displayName, u.role, Date.now());
   }
+  // 上限对齐商户平台配置（分账最大比例 10%）
   db.prepare(
-    `INSERT INTO rule_versions (rate_bps, waiting_days, attribute_days, scope, channels, note, effective_from, created_by, created_at)
-     VALUES (3000, 7, 90, '["base","membership"]', '[]', '默认规则：30%，7 天等待期，锁客期 90 天', ?, 'seed', ?)`
+    `INSERT INTO rule_versions (level1_bps, level2_bps, waiting_days, attribute_days, scope, channels, note, effective_from, created_by, created_at)
+     VALUES (700, 300, 7, 90, '["base","membership"]', '[]', '默认规则：一级7%+二级3%（合计10%=分账上限），7天等待，锁客期90天', ?, 'seed', ?)`
   ).run(Date.now() - 90 * DAY, Date.now());
 }
 
@@ -63,8 +64,6 @@ function fullSeed(db: DB): void {
     { displayName: '王强', phone: '13800000003', scenicAreas: ['八达岭长城'], operatorName: '运营小李', username: '13800000003' },
     'seed'
   );
-  // 张伟预绑定收款微信（演示"已绑定"状态；李婷/王强留未绑定，演示绑定引导流程）
-  bindGuideWechat(db, zhang.guide.id, { name: '张伟', mode: 'mock' });
   db.prepare(
     `INSERT INTO guide_status_history (guide_id, from_status, to_status, reason, operator, created_at)
      VALUES (?, 'active', 'paused', '线下带团投诉核实中，暂停新增推广', 'operator', ?)`
@@ -78,72 +77,56 @@ function fullSeed(db: DB): void {
   db.prepare("UPDATE guides SET status = 'terminated', allow_withdrawal = 1 WHERE id = 4").run();
   db.prepare(
     `INSERT INTO guide_status_history (guide_id, from_status, to_status, reason, operator, created_at)
-     VALUES (4, 'active', 'terminated', '合作到期终止，保留提现权限清结历史', 'operator', ?)`
+     VALUES (4, 'active', 'terminated', '合作到期终止（分账接收方已删除）', 'operator', ?)`
   ).run(now);
 
-  // ---- 张伟的演示数据 ----
-  const zCode = zhang.code;
-  const scan = (visitor: string, daysAgo: number) =>
-    recordScan(db, { code: zCode, visitorId: visitor, ts: now - daysAgo * DAY + 3600_000 });
-  scan('v-001', 9);
-  scan('v-001', 8); // 同访客重复扫码（访问 +1，不新增去重访客）
-  scan('v-002', 6);
-  scan('v-003', 3);
-  scan('v-004', 0);
-  scan('v-004', 0);
-
-  const bind = (userId: string, visitorId: string) => {
-    bindUser(db, { userId, visitorId });
-    recordRegistration(db, { userId, visitorId });
+  // ---- 演示数据（全员分销链：张伟(A) ← 李婷(B) ← 王强(C)，导游作为普通用户参与）----
+  // 建立 users：zhang(user A) → li(user B) → wang(user C)；游客 v-001~v-005 绑定到各用户
+  ensureUser(db, { userId: 'u-zhang', name: '张伟', openid: 'oMock_zhang', ts: now - 30 * DAY });
+  ensureUser(db, { userId: 'u-li', name: '李婷', openid: 'oMock_li', ts: now - 29 * DAY });
+  ensureUser(db, { userId: 'u-wang', name: '王强', openid: 'oMock_wang', ts: now - 28 * DAY });
+  bindUser(db, { userId: 'u-li', code: getUser(db, 'u-zhang').invite_code });      // B ← A
+  bindUser(db, { userId: 'u-wang', code: getUser(db, 'u-li').invite_code });        // C ← B ← A
+  // 游客注册并绑定
+  const bindGuest = (userId: string, inviterUserId: string) => {
+    ensureUser(db, { userId, openid: "oMock_" + userId });
+    bindUser(db, { userId, code: getUser(db, inviterUserId).invite_code });
+    recordRegistration(db, { userId });
   };
-  bind('u-001', 'v-001');
-  bind('u-002', 'v-002');
-  bind('u-003', 'v-003');
-  bind('u-004', 'v-004');
-  bind('u-005', 'v-001'); // 后续注册的老用户（扫码来源相同导游）
+  bindGuest('u-001', 'u-zhang');
+  bindGuest('u-002', 'u-li');
+  bindGuest('u-003', 'u-wang');
+  bindGuest('u-004', 'u-zhang');
+  bindGuest('u-005', 'u-zhang');
 
-  // 已结算订单（20 天前支付，权益已开通、渠道已结算，等待期已过）
-  onOrderPaid(db, { orderNo: 'DEMO-1001', userId: 'u-001', orderType: 'base', goodsName: '故宫语音导览', scenicName: '故宫', paidFen: 1000, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
-  onOrderPaid(db, { orderNo: 'DEMO-1002', userId: 'u-002', orderType: 'membership', goodsName: '全国景区终身 VIP', paidFen: 990, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
-  onOrderPaid(db, { orderNo: 'DEMO-1003', userId: 'u-003', orderType: 'base', goodsName: '天坛语音导览（优惠券后实付 4.90）', scenicName: '天坛', paidFen: 490, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
-  onOrderPaid(db, { orderNo: 'DEMO-1004', userId: 'u-004', orderType: 'membership', goodsName: '全国景区终身 VIP', paidFen: 990, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
+  // ---- 订单（一/二级佣金演示）----
+  // B 邀请的游客 u-002 购买 → B 拿 7%（一级），A 拿 3%（二级）
+  onOrderPaid(db, { orderNo: 'DEMO-1001', transactionId: 'TX1001', userId: 'u-002', orderType: 'base', goodsName: '故宫语音导览', scenicName: '故宫', paidFen: 1000, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
+  // A 直接邀请的游客 u-001 购买 → A 拿满 10%（无上级）
+  onOrderPaid(db, { orderNo: 'DEMO-1002', transactionId: 'TX1002', userId: 'u-001', orderType: 'membership', goodsName: '全国景区终身 VIP', paidFen: 990, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
+  // C 邀请的游客 u-003 购买 → C 7%（一级），B 3%（二级），A 不参与
+  onOrderPaid(db, { orderNo: 'DEMO-1003', transactionId: 'TX1003', userId: 'u-003', orderType: 'base', goodsName: '天坛语音导览', scenicName: '天坛', paidFen: 490, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
+  // 锁客期外（绑定 91 天前 + 90 天锁客期满）
+  bindGuest('u-006', 'u-zhang');
+  db.prepare('UPDATE bindings SET bound_at = ? WHERE user_id = ?').run(now - 91 * DAY, 'u-006');
+  onOrderPaid(db, { orderNo: 'DEMO-1004', transactionId: 'TX1004', userId: 'u-006', orderType: 'base', goodsName: '锁客期外测试', paidFen: 1000, paidAt: now, benefitOpened: true, channelSettled: true });
+  // 无邀请人
+  ensureUser(db, { userId: 'u-nobody' });
+  onOrderPaid(db, { orderNo: 'DEMO-1005', transactionId: 'TX1005', userId: 'u-nobody', orderType: 'base', goodsName: '无邀请人订单', paidFen: 1000, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
+  // 自购拒绝
+  bindUser(db, { userId: 'u-self', code: getUser(db, 'u-zhang').invite_code });
+  db.prepare('DELETE FROM bindings WHERE user_id = ?').run('u-self');
+  bindUser(db, { userId: 'u-zhang', code: getUser(db, 'u-zhang').invite_code });
+  // 待结算：等待期未满
+  onOrderPaid(db, { orderNo: 'DEMO-1006', transactionId: 'TX1006', userId: 'u-004', orderType: 'base', goodsName: '等待期未满', scenicName: '故宫', paidFen: 2000, paidAt: now - 2 * DAY, benefitOpened: true, channelSettled: true });
 
-  // 提现一次（成功打款 10.41 元）
-  applyWithdrawal(db, zhang.guide.id, '首次提现');
-  const wd = db.prepare('SELECT * FROM withdrawals WHERE guide_id = ?').get(zhang.guide.id) as any;
-  approveWithdrawal(db, wd.id, 'finance');
-  payWithdrawal(db, wd.id, 'finance');
-
-  // 待结算：等待期未满（2 天前支付）
-  onOrderPaid(db, { orderNo: 'DEMO-1005', userId: 'u-005', orderType: 'base', goodsName: '故宫语音导览', scenicName: '故宫', paidFen: 2000, paidAt: now - 2 * DAY, benefitOpened: true, channelSettled: true });
-  // 待结算：等待期满但渠道未结算（A06 场景）
-  onOrderPaid(db, { orderNo: 'DEMO-1006', userId: 'u-001', orderType: 'base', goodsName: '天坛语音导览', scenicName: '天坛', paidFen: 2000, paidAt: now - 10 * DAY, benefitOpened: true, channelSettled: false });
-
-  // 售后：DEMO-1002 会员全单退款（佣金已打款 → 形成待抵扣，A08 演示）
+  // ---- 售后（分账回退演示）----
+  // DEMO-1002 的佣金已分账 → 全单退款 → 分账回退
+  runSettlementScan(db, undefined, 'seed');
   const as1 = registerAfterSale(db, { orderNo: 'DEMO-1002', type: 'full', refundFen: 990, reason: '游客全单退款', registeredBy: '客服小刘' });
   completeAfterSale(db, as1.afterSale.id, 990, '客服小刘');
   markOrderFlag(db, 'DEMO-1001', 'listening_started');
-  markOrderFlag(db, 'DEMO-1005', 'listening_started');
-
-  // 售后处理中：DEMO-1006 渠道未结算且被登记售后 → 冻结
-  registerAfterSale(db, { orderNo: 'DEMO-1006', type: 'partial', refundFen: 1000, reason: '游客申请部分退款（金额待核实）', registeredBy: '客服小刘' });
-
-  // ---- 李婷的演示数据 ----
-  recordScan(db, { code: li.code, visitorId: 'v-101', ts: now - 3600_000 });
-  recordScan(db, { code: li.code, visitorId: 'v-102', ts: now - 7200_000 });
-  bindUser(db, { userId: 'u-101', visitorId: 'v-101' });
-  recordRegistration(db, { userId: 'u-101', visitorId: 'v-101' });
-  onOrderPaid(db, { orderNo: 'DEMO-2001', userId: 'u-101', orderType: 'base', goodsName: '颐和园语音导览', scenicName: '颐和园', paidFen: 1000, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
-
-  // ---- 问题反馈示例 ----
-  db.prepare(
-    `INSERT INTO feedbacks (guide_id, category, content, order_no, status, created_at)
-     VALUES (?, 'commission', '订单 DEMO-1002 的佣金怎么显示待抵扣了？', 'DEMO-1002', 'open', ?)`
-  ).run(zhang.guide.id, now - 1800_000);
-  db.prepare(
-    `INSERT INTO feedbacks (guide_id, category, content, status, reply, created_at, resolved_at)
-     VALUES (?, 'withdrawal', '上次提现什么时候到账？', 'resolved', '已到账，可在提现记录查看打款凭据。', ?, ?)`
-  ).run(zhang.guide.id, now - 3 * DAY, now - 2 * DAY);
+  markOrderFlag(db, 'DEMO-1006', 'listening_started');
 
   console.log('—— 演示账号 ——');
   console.log('运营后台: admin/admin123（全部）  finance/finance123（财务）  operator/operator123（运营）');

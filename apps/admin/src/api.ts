@@ -70,19 +70,12 @@ export const ORDER_TYPE_TEXT: Record<string, string> = {
 
 export const COMMISSION_STATUS: Record<string, { text: string; color: string }> = {
   pending_settle: { text: '待结算', color: 'orange' },
-  settled: { text: '可提现', color: 'green' },
+  sharing: { text: '分账中', color: 'blue' },
+  shared: { text: '已分账', color: 'green' },
+  share_failed: { text: '分账失败', color: 'red' },
   frozen: { text: '冻结', color: 'red' },
   revoked: { text: '已撤销', color: 'default' },
   pending_deduct: { text: '待抵扣', color: 'purple' },
-};
-
-export const WITHDRAWAL_STATUS: Record<string, { text: string; color: string }> = {
-  reviewing: { text: '审核中', color: 'blue' },
-  transferring: { text: '转账处理中', color: 'processing' },
-  paid: { text: '打款成功', color: 'green' },
-  failed: { text: '明确失败/驳回', color: 'red' },
-  unknown: { text: '结果不明', color: 'orange' },
-  on_hold: { text: '暂停待复核', color: 'volcano' },
 };
 
 export const GUIDE_STATUS: Record<string, { text: string; color: string }> = {
@@ -93,10 +86,15 @@ export const GUIDE_STATUS: Record<string, { text: string; color: string }> = {
 
 export const COMMISSION_EVENT_TYPE: Record<string, string> = {
   created: '生成待结算',
-  settled: '转入可提现',
+  share_requested: '发起分账',
+  share_succeeded: '分账成功',
+  share_failed: '分账失败',
+  share_retry: '分账重试',
   frozen: '冻结',
   unfrozen: '解冻',
   revoked: '撤销',
-  to_pending_deduct: '形成待抵扣',
-  deducted: '抵扣',
+  return_requested: '发起回退',
+  return_succeeded: '回退成功',
+  return_failed: '回退失败/追缴',
+  deducted: '追缴抵扣',
 };

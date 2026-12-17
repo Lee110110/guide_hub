@@ -111,7 +111,7 @@ export default function GuidesPage() {
           },
           {
             title: '可提现（元）',
-            render: (_, r) => fen2yuan(r.withdrawable_fen),
+            render: (_, r) => fen2yuan(r.shared_fen),
           },
           {
             title: '待结算（元）',
@@ -123,7 +123,7 @@ export default function GuidesPage() {
           },
           {
             title: '已提现（元）',
-            render: (_, r) => fen2yuan(r.paid_out_fen),
+            render: (_, r) => fen2yuan(r.pending_settle_fen),
           },
         ]}
       />

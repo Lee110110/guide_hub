@@ -12,7 +12,7 @@ export default function AttributionPage() {
     const params = new URLSearchParams();
     if (v.userId) params.set('userId', v.userId);
     if (v.orderNo) params.set('orderNo', v.orderNo);
-    if (v.guideId) params.set('guideId', v.guideId);
+    if (v.inviterUserId) params.set('userId', v.inviterUserId);
     if (v.visitorId) params.set('visitorId', v.visitorId);
     const r = await api('GET', `/api/admin/attribution?${params}`);
     setResult(r);
@@ -22,7 +22,7 @@ export default function AttributionPage() {
     try {
       const r = await api('POST', '/api/admin/bindings', {
         userId: v.userId,
-        guideId: Number(v.guideId),
+        inviterUserId: String(v.inviterUserId),
         reason: v.reason,
       });
       if (r.created) {
@@ -49,7 +49,7 @@ export default function AttributionPage() {
           <Form.Item name="orderNo" label="订单号">
             <Input placeholder="如 DEMO-1001" />
           </Form.Item>
-          <Form.Item name="guideId" label="导游 ID（数字）">
+          <Form.Item name="inviterUserId" label="邀请人用户编号">
             <Input placeholder="如 1" />
           </Form.Item>
           <Button type="primary" htmlType="submit">
@@ -69,7 +69,7 @@ export default function AttributionPage() {
           <Form.Item name="userId" label="用户内部编号" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="guideId" label="导游 ID（数字）" rules={[{ required: true }]}>
+          <Form.Item name="inviterUserId" label="邀请人用户编号" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
           <Form.Item name="reason" label="补录依据（必填）" rules={[{ required: true }]}>
@@ -84,8 +84,8 @@ export default function AttributionPage() {
           {result.binding ? (
             <Descriptions bordered size="small" column={3}>
               <Descriptions.Item label="用户">{result.binding.user_id}</Descriptions.Item>
-              <Descriptions.Item label="归属导游">
-                {result.binding.guide_no}（ID {result.binding.guide_id}）
+              <Descriptions.Item label="邀请人">
+                {result.binding.inviter_user_id}
               </Descriptions.Item>
               <Descriptions.Item label="来源">{result.binding.source_type === 'scan' ? '扫码' : '后台补录'}</Descriptions.Item>
               <Descriptions.Item label="首次来源时间">{ts2str(result.binding.first_source_at)}</Descriptions.Item>
@@ -120,7 +120,7 @@ export default function AttributionPage() {
               dataSource={result.attempts}
               columns={[
                 { title: '时间', render: (_: any, r: any) => ts2str(r.created_at) },
-                { title: '尝试导游', dataIndex: 'guide_id' },
+                { title: '尝试邀请人', dataIndex: 'inviter_user_id' },
                 { title: '结果', dataIndex: 'result' },
                 { title: '说明', dataIndex: 'detail' },
               ]}
@@ -144,7 +144,7 @@ export default function AttributionPage() {
                   {
                     title: '导游',
                     render: (_: any, r: any) =>
-                      `${r.guide_no ?? '-'} ${r.guide_name ?? ''}${r.guide_status === 'terminated' ? '（已终止）' : ''}`,
+                      `${r.inviter_name ?? r.user_id ?? '-'}`,
                   },
                 ]}
               />
@@ -158,7 +158,7 @@ export default function AttributionPage() {
 
           {result.scanSummary && (
             <div style={{ marginTop: 12, color: '#666' }}>
-              该导游累计扫码 {result.scanSummary.totalScans} 次，去重访客 {result.scanSummary.totalVisitors} 人
+              该邀请人累计扫码 {result.scanSummary.totalScans} 次，去重访客 {result.scanSummary.totalVisitors} 人
             </div>
           )}
         </Card>

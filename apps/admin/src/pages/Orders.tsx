@@ -31,7 +31,9 @@ export default function OrdersPage() {
           options={[
             { label: '全部', value: 'all' },
             { label: '待结算', value: 'pending_settle' },
-            { label: '可提现', value: 'settled' },
+            { label: '分账中', value: 'sharing' },
+            { label: '已分账', value: 'shared' },
+            { label: '分账失败', value: 'share_failed' },
             { label: '冻结', value: 'frozen' },
             { label: '已撤销', value: 'revoked' },
             { label: '待抵扣', value: 'pending_deduct' },
@@ -47,7 +49,8 @@ export default function OrdersPage() {
         onRow={(r) => ({ onClick: () => setDetail(r), style: { cursor: 'pointer' } })}
         columns={[
           { title: '订单号', dataIndex: 'order_no' },
-          { title: '导游', render: (_, r) => (r.guide_no ? `${r.guide_no} ${r.guide_name}` : <Tag>未归属</Tag>) },
+          { title: '受益用户', render: (_, r) => r.beneficiary_user_id ?? <Tag>无</Tag> },
+          { title: '级别', render: (_, r) => (r.level === 1 ? '一级' : r.level === 2 ? '二级' : '-') },
           { title: '商品', render: (_, r) => `${ORDER_TYPE_TEXT[r.order_type] ?? r.order_type} ${r.goods_name}` },
           { title: '实付（元）', render: (_, r) => fen2yuan(r.paid_fen) },
           { title: '佣金（元）', render: (_, r) => (r.commission_fen != null ? fen2yuan(r.commission_fen) : '-') },
@@ -87,12 +90,8 @@ function OrderDetail({ orderNo, onMark }: { orderNo: string; onMark: (o: string,
   return (
     <div>
       <Descriptions bordered size="small" column={2}>
-        <Descriptions.Item label="归属导游">
-          {data.guide
-            ? `${data.guide.display_name}（${data.guide.guide_no}）`
-            : data.binding
-              ? `${data.binding.guide_no}`
-              : '未归属'}
+        <Descriptions.Item label="受益用户">
+          {(data.commissions ?? []).map((c: any) => `${c.beneficiary_user_id}（${c.level === 1 ? '一级' : '二级'}）`).join('、') || '无'}
         </Descriptions.Item>
         <Descriptions.Item label="用户内部编号">{o.user_id}</Descriptions.Item>
         <Descriptions.Item label="商品">
@@ -112,7 +111,7 @@ function OrderDetail({ orderNo, onMark }: { orderNo: string; onMark: (o: string,
       {c ? (
         <Descriptions bordered size="small" column={2} style={{ marginTop: 12 }} title="佣金">
           <Descriptions.Item label="计佣基数（元）">{fen2yuan(c.base_fen)}</Descriptions.Item>
-          <Descriptions.Item label="比例">{(c.rate_bps / 100).toFixed(0)}%</Descriptions.Item>
+          <Descriptions.Item label="比例">{(c.level_bps / 100).toFixed(0)}%</Descriptions.Item>
           <Descriptions.Item label="佣金（元）">{fen2yuan(c.amount_fen)}</Descriptions.Item>
           <Descriptions.Item label="状态">
             <Tag color={COMMISSION_STATUS[c.status]?.color}>{COMMISSION_STATUS[c.status]?.text}</Tag>

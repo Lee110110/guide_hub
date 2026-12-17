@@ -1,25 +1,26 @@
 // 导游端接口（导游 JWT；只能看自己的数据，A10）。
-// 隐私约束：只返回汇总与必要的匿名订单信息，不提供游客手机号/微信身份/真实姓名。
+// 分成数据取关联用户（platform_user_id → users/user_balances/commissions）。
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import type { DB } from '../db.js';
 import { requireGuide, ok, fail, verifyPassword, signGuide, hashPassword } from '../auth.js';
-import { guideDetail, getGuide } from '../domain/guides.js';
+import { getGuide } from '../domain/guides.js';
 import { getBalance } from '../db.js';
-import { guideStats, resolveRange } from '../domain/stats.js';
+import { userStats, resolveRange } from '../domain/stats.js';
 import { listOrders } from '../domain/orders.js';
-import {
-  applyWithdrawal,
-  listWithdrawals,
-  withdrawalTransfers,
-} from '../domain/withdrawals.js';
-import { getGuideWechat, bindGuideWechat } from '../domain/guides.js';
-import { ruleAt, resolveRule } from '../domain/orders.js';
-import { money, config, nowTs } from '../config.js';import QRCode from 'qrcode';
+import { ruleAt } from '../domain/orders.js';
+import { config, nowTs } from '../config.js';
+import QRCode from 'qrcode';
 import { z } from 'zod';
 
 function cardUrl(code: string): string {
   return `${config.cardLinkPrefix}?g=${code}`;
+}
+
+/** 导游关联的用户编号（分成主体）；无关联返回 null */
+function guideUserId(db: DB, guideId: number): string | null {
+  const acc = db.prepare('SELECT platform_user_id FROM guide_accounts WHERE guide_id = ?').get(guideId) as any;
+  return acc?.platform_user_id ?? null;
 }
 
 export function guideRouter(db: DB): express.Router {
@@ -62,30 +63,36 @@ export function guideRouter(db: DB): express.Router {
   });
 
   const withGuide = (req: express.Request) => getGuide(db, req.guideAuth!.guideId)!;
+  const withUserId = (req: express.Request) => guideUserId(db, req.guideAuth!.guideId);
 
   r.get('/me', (req, res) => {
     const g = withGuide(req);
+    const uid = withUserId(req);
+    const u = uid ? db.prepare('SELECT * FROM users WHERE user_id = ?').get(uid) as any : null;
     ok(res, {
       guideNo: g.guide_no,
       displayName: g.display_name,
       status: g.status,
       operatorName: g.operator_name,
+      userId: uid,
+      inviteCode: u?.invite_code ?? null,
     });
   });
 
+  // 钱包：受益用户维度的分账资金池
   r.get('/me/wallet', (req, res) => {
-    const g = withGuide(req);
-    const bal = getBalance(db, g.id);
-    const today = guideStats(db, g.id, { range: 'today' });
-    const total = guideStats(db, g.id, { range: 'total' });
+    const uid = withUserId(req);
+    if (!uid) return ok(res, { balances: null, todayValidDeals: { count: 0, fen: 0 }, totalValidDeals: { count: 0, fen: 0 }, unlinked: true });
+    const bal = getBalance(db, uid);
+    const today = userStats(db, uid, { range: 'today' });
+    const total = userStats(db, uid, { range: 'total' });
     ok(res, {
       balances: {
         pendingSettleFen: bal.pending_settle_fen,
-        withdrawableFen: bal.withdrawable_fen,
+        sharingFen: bal.sharing_fen,
+        sharedFen: bal.shared_fen,
         frozenFen: bal.frozen_fen,
         pendingDeductFen: bal.pending_deduct_fen,
-        occupiedFen: bal.occupied_fen,
-        paidOutFen: bal.paid_out_fen,
       },
       todayValidDeals: { count: today.validDealCount, fen: today.validDealFen },
       totalValidDeals: { count: total.validDealCount, fen: total.validDealFen },
@@ -93,11 +100,12 @@ export function guideRouter(db: DB): express.Router {
   });
 
   r.get('/me/stats', (req, res) => {
-    const g = withGuide(req);
+    const uid = withUserId(req);
+    if (!uid) return ok(res, { range: 'today', unlinked: true });
     const range = (['today', 'last7', 'total'] as const).includes(req.query.range as any)
       ? (req.query.range as 'today' | 'last7' | 'total')
       : 'today';
-    ok(res, guideStats(db, g.id, { range }));
+    ok(res, userStats(db, uid, { range }));
   });
 
   r.get('/me/card', (req, res) => {
@@ -114,15 +122,6 @@ export function guideRouter(db: DB): express.Router {
   });
 
   r.get('/me/card/qrcode.png', (req, res) => {
-    // img 标签无法携带 Authorization 头，仅此 PNG 端点允许 ?token= 传递令牌
-    if (!req.guideAuth && typeof req.query.token === 'string') {
-      try {
-        const claims = jwt.verify(req.query.token, config.jwtSecret) as any;
-        if (claims?.kind === 'guide') req.guideAuth = claims;
-      } catch {
-        /* 无效令牌 */
-      }
-    }
     const g = withGuide(req);
     const card = db.prepare('SELECT * FROM guide_cards WHERE guide_id = ? AND disabled_at IS NULL').get(g.id) as any;
     if (!card) return fail(res, 404, 40401, '专属码未生成');
@@ -131,20 +130,23 @@ export function guideRouter(db: DB): express.Router {
     });
   });
 
+  // 佣金订单列表：受益用户维度
   r.get('/me/orders', (req, res) => {
-    const g = withGuide(req);
+    const uid = withUserId(req);
+    if (!uid) return ok(res, []);
     const range = (['today', 'last7', 'total'] as const).includes(req.query.range as any)
       ? (req.query.range as 'today' | 'last7' | 'total')
       : 'last7';
     const { from, to } = resolveRange({ range });
-    const rows = listOrders(db, { guideId: g.id, from, to });
+    const rows = listOrders(db, { beneficiaryUserId: uid, from, to });
     const visible = rows.map((o: any) => ({
       orderNo: o.order_no,
       goodsName: o.goods_name,
       orderType: o.order_type,
       paidAt: o.paid_at,
       baseFen: o.paid_fen,
-      rateBps: o.rate_bps,
+      levelBps: o.level_bps,
+      level: o.level,
       commissionFen: o.commission_fen,
       commissionStatus: o.commission_status,
       expectedSettleAt: o.expected_settle_at,
@@ -155,101 +157,46 @@ export function guideRouter(db: DB): express.Router {
     ok(res, visible);
   });
 
-  // ---------- 收款微信（提现打款至微信零钱的收款身份） ----------
-  r.get('/me/wechat', (req, res) => {
-    const g = withGuide(req);
-    const w = getGuideWechat(db, g.id);
-    // 前端展示掩码，完整 openId 只在服务端与后台
-    if (w.bound) {
-      ok(res, {
-        bound: true,
-        wxName: w.wxName,
-        wxOpenidMasked: w.wxOpenid!.slice(0, 6) + '****' + w.wxOpenid!.slice(-4),
-        boundAt: w.boundAt,
-      });
-    } else {
-      ok(res, { bound: false });
-    }
-  });
-
-  r.post('/me/wechat', (req, res) => {
-    const g = withGuide(req);
-    const { name, code } = req.body ?? {};
-    try {
-      const out = bindGuideWechat(db, g.id, { name: String(name ?? ''), code, mode: config.wechatAuthMode });
-      ok(res, {
-        bound: true,
-        wxName: out.wxName,
-        wxOpenidMasked: out.wxOpenid.slice(0, 6) + '****' + out.wxOpenid.slice(-4),
-        boundAt: out.boundAt,
-      });
-    } catch (e: any) {
-      fail(res, 400, 40004, e.message);
-    }
-  });
-
-  const applySchema = z.object({ note: z.string().max(100).optional() });
-  r.post('/me/withdrawals', (req, res) => {
-    const g = withGuide(req);
-    const parsed = applySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
-    try {
-      ok(res, applyWithdrawal(db, g.id, parsed.data.note ?? ''));
-    } catch (e: any) {
-      fail(res, 400, 40003, e.message);
-    }
-  });
-
-  r.get('/me/withdrawals', (req, res) => {
-    const g = withGuide(req);
-    const rows = listWithdrawals(db, { guideId: g.id }).map((w: any) => ({
-      ...w,
-      transfers: withdrawalTransfers(db, w.id),
-    }));
-    ok(res, rows);
-  });
-
   r.get('/me/rules', (req, res) => {
-    const g = withGuide(req);
-    // 本人专属规则优先，无则全局默认（锁客期字段继承全局默认）
-    const rule = resolveRule(db, nowTs(), g.id);
+    const rule = ruleAt(db, nowTs());
     if (!rule) return fail(res, 404, 40402, '暂无生效的合作规则，请联系运营');
-    const attributeDays = rule.effective_attribute_days ?? null;
+    const attributeDays = rule.attribute_days ?? null;
+    const totalBps = rule.level1_bps + rule.level2_bps;
     ok(res, {
-      rateBps: rule.rate_bps,
-      rateText: `${(rule.rate_bps / 100).toFixed(0)}%`,
+      level1Bps: rule.level1_bps,
+      level2Bps: rule.level2_bps,
+      totalBps,
+      rateText: `一级 ${(rule.level1_bps / 100).toFixed(0)}% + 二级 ${(rule.level2_bps / 100).toFixed(0)}%（合计 ${totalBps / 100}%）`,
       waitingDays: rule.waiting_days,
       attributeDays,
       scope: JSON.parse(rule.scope || '[]'),
       effectiveFrom: rule.effective_from,
       note: rule.note,
       ruleText: [
-        `推广佣金 = 游客实付金额 × ${(rule.rate_bps / 100).toFixed(0)}%（金额精确到分，统一四舍五入）。`,
+        `推广分佣：一级（直接邀请人）${(rule.level1_bps / 100).toFixed(0)}% + 二级 ${rule.level2_bps / 100}%，合计 ${totalBps / 100}%；您的邀请人若无上级，对方拿满合计比例。`,
         `计佣范围：单景区语音导览、全国会员（商品类型 ${JSON.parse(rule.scope || '[]').join('、')}）。`,
-        `游客绑定后 ${attributeDays == null ? '长期有效（不限期）' : `${attributeDays} 天内`} 产生的订单（含首购与复购）参与计佣；锁客期满后该游客新订单不再计佣。`,
-        `支付成功后佣金记为待结算，统一 ${rule.waiting_days} 天等待期，且权益正常开通、无处理中售后、无风险冻结、满足支付渠道结算条件后方可转入可提现。`,
-        '部分或全额退款成功后，整笔订单佣金撤销、不计有效成交；已打款部分形成待抵扣金额，后续新收益优先抵扣。',
-        '游客归属以首次有效扫码来源为准，注册时正式建立，后续扫码不改绑；导游本人购买不计佣。',
-        '满 10 元可申请全部可提现余额提现至微信零钱，人工审核后打款。',
+        `游客绑定后 ${attributeDays == null ? '长期有效（不限期）' : `${attributeDays} 天内`} 产生的订单（含首购与复购）参与分佣；期满后新订单不再分佣。`,
+        `支付成功后佣金记为待结算，统一 ${rule.waiting_days} 天等待期，且权益正常开通、无处理中售后、满足支付渠道结算条件后自动发起微信分账。`,
+        '部分或全额退款成功后，整笔订单佣金撤销、不计有效成交；已分账部分发起分账回退，回退失败形成追缴，后续分账收益优先抵扣。',
+        '人人参与：任何用户登录即有邀请码；绑定以首次扫码为准，不可改绑、不可自绑；佣金通过微信支付分账自动打入受益人微信零钱。',
       ].join('\n'),
     });
   });
 
   r.post('/me/feedbacks', (req, res) => {
     const g = withGuide(req);
-    const { category, content, orderNo, withdrawalId } = req.body ?? {};
+    const { category, content, orderNo } = req.body ?? {};
     if (!content) return fail(res, 400, 40001, '请填写问题描述');
     const info = db
       .prepare(
-        `INSERT INTO feedbacks (guide_id, category, content, order_no, withdrawal_id, created_at)
-         VALUES (?,?,?,?,?,?)`
+        `INSERT INTO feedbacks (guide_id, category, content, order_no, created_at)
+         VALUES (?,?,?,?,?)`
       )
       .run(
         g.id,
         ['commission', 'withdrawal', 'other'].includes(category) ? category : 'other',
         String(content).slice(0, 1000),
         String(orderNo ?? '').slice(0, 64),
-        withdrawalId ?? null,
         nowTs()
       );
     ok(res, db.prepare('SELECT * FROM feedbacks WHERE id = ?').get(Number(info.lastInsertRowid)));

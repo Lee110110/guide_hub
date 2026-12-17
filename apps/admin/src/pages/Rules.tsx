@@ -4,7 +4,6 @@ import { api, ts2str } from '../api';
 
 export default function RulesPage() {
   const [rows, setRows] = useState<any[]>([]);
-  const [guides, setGuides] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
   const { modal, message } = AntApp.useApp();
@@ -12,7 +11,6 @@ export default function RulesPage() {
   const load = async () => setRows(await api('GET', '/api/admin/rules'));
   useEffect(() => {
     load();
-    api('GET', '/api/admin/guides').then(setGuides).catch(() => {});
   }, []);
 
   const create = async () => {
@@ -27,9 +25,7 @@ export default function RulesPage() {
     });
     modal.success({
       title: '规则版本已创建',
-      content: v.guideId
-        ? '该规则为所选导游的专属规则，计佣时优先于全局默认规则；仅对其生效时间之后的新订单生效。'
-        : '该规则为全局默认规则；仅对生效时间之后的新订单生效。',
+      content: `一级 ${v.level1Percent}% + 二级 ${v.level2Percent}%（合计 ${v.level1Percent + v.level2Percent}%）；仅对生效时间之后的新订单生效。`,
     });
     setOpen(false);
     form.resetFields();
@@ -42,7 +38,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="规则带版本与生效时间：修改只作用于约定的新订单，历史订单按下单时的规则版本计佣，不会被覆盖。计佣时先查导游专属规则，无专属则用全局默认。"
+        message="规则带版本与生效时间：修改只作用于约定的新订单，历史订单按下单时的规则版本计佣，不会被覆盖。一级 + 二级 = 分账总比例（上限 10%）。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={() => setOpen(true)}>
         新建规则版本
@@ -75,17 +71,11 @@ export default function RulesPage() {
 
       <Modal title="新建规则版本" open={open} onCancel={() => setOpen(false)} onOk={create} destroyOnClose>
         <Form form={form} layout="vertical">
-          <Form.Item name="guideId" label="适用导游" extra="不选 = 全局默认规则；选某位导游 = 其专属规则（计佣优先于全局）">
-            <Select
-              allowClear
-              placeholder="全局默认（未指定导游时使用）"
-              showSearch
-              optionFilterProp="label"
-              options={guides.map((g) => ({ label: `${g.guide_no} ${g.display_name}`, value: g.id }))}
-            />
+                    <Form.Item name="level1Percent" label="一级分佣比例（%）（直接邀请人）" initialValue={7} rules={[{ required: true }]}>
+            <InputNumber min={0} max={50} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="ratePercent" label="推广佣金比例（%）" initialValue={30} rules={[{ required: true }]}>
-            <InputNumber min={0} max={100} style={{ width: '100%' }} />
+          <Form.Item name="level2Percent" label="二级分佣比例（%）（邀请人的邀请人）" initialValue={3} rules={[{ required: true }]}>
+            <InputNumber min={0} max={50} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="waitingDays" label="结算等待期（天）" initialValue={7}>
             <InputNumber min={0} max={90} style={{ width: '100%' }} />

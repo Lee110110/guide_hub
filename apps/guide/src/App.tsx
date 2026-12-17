@@ -5,7 +5,6 @@ import HomePage from './pages/Home';
 import CardPage from './pages/Card';
 import StatsPage from './pages/Stats';
 import OrdersPage from './pages/Orders';
-import WithdrawalsPage from './pages/Withdrawals';
 import RulesPage from './pages/Rules';
 import FeedbackPage from './pages/Feedback';
 import WeChatPage from './pages/WeChat';
@@ -33,7 +32,6 @@ export default function App() {
         <Route path="card" element={<CardPage />} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="orders" element={<OrdersPage />} />
-        <Route path="withdrawals" element={<WithdrawalsPage />} />
         <Route path="rules" element={<RulesPage />} />
         <Route path="wechat" element={<WeChatPage />} />
         <Route path="feedback" element={<FeedbackPage />} />

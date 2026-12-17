@@ -32,7 +32,7 @@ export default function AppLayout() {
     { key: '/rules', icon: <PercentageOutlined />, label: '收益规则' },
     { key: '/orders', icon: <ProfileOutlined />, label: '订单与售后' },
     { key: '/after-sales', icon: <CustomerServiceOutlined />, label: '售后登记' },
-    { key: '/withdrawals', icon: <PayCircleOutlined />, label: '佣金与提现' },
+    { key: '/commissions', icon: <PayCircleOutlined />, label: '佣金与分账' },
     { key: '/commissions', icon: <AuditOutlined />, label: '佣金流水' },
     { key: '/stats-guides', icon: <BarChartOutlined />, label: '数据与导出' },
     { key: '/feedbacks', icon: <CommentOutlined />, label: '问题反馈' },

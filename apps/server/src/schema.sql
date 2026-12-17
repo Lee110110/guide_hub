@@ -1,6 +1,7 @@
--- 听着游 · 导游合作管理与分成 — 数据库结构
+-- 听着游 · 全员二级分销 — 数据库结构
 -- 金额单位一律为「分」（整数）；所有状态变更必须新增流水，不修改历史。
 
+-- 后台账号
 CREATE TABLE IF NOT EXISTS admin_users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
@@ -10,6 +11,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   created_at INTEGER NOT NULL
 );
 
+-- 导游档案（运营物料与重点推广者管理；与分成资格解耦——分成只认用户邀请链）
 CREATE TABLE IF NOT EXISTS guides (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guide_no TEXT NOT NULL UNIQUE,                    -- 导游编号，如 G0001
@@ -18,7 +20,7 @@ CREATE TABLE IF NOT EXISTS guides (
   scenic_areas TEXT NOT NULL DEFAULT '[]',          -- 带团景区 JSON
   operator_name TEXT NOT NULL DEFAULT '',            -- 负责运营
   status TEXT NOT NULL DEFAULT 'active',            -- active | paused | terminated
-  allow_withdrawal INTEGER NOT NULL DEFAULT 1,      -- 终止后是否保留提现权限
+  allow_withdrawal INTEGER NOT NULL DEFAULT 1,      -- 保留字段（分账模式下无提现）
   cooperation_notes TEXT NOT NULL DEFAULT '[]',     -- 合作及规则记录 JSON
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -29,10 +31,7 @@ CREATE TABLE IF NOT EXISTS guide_accounts (
   guide_id INTEGER NOT NULL UNIQUE REFERENCES guides(id),
   username TEXT NOT NULL UNIQUE,                   -- 登录名（默认手机号）
   password_hash TEXT NOT NULL,
-  platform_user_id TEXT,                            -- 绑定的听着游用户内部编号（识别导游本人自购）
-  wx_openid TEXT,                                   -- 收款微信 openId（提现打款至微信零钱的收款人）
-  wx_name TEXT,                                     -- 收款实名（打款实名校验用）
-  wx_bound_at INTEGER,                              -- 收款微信绑定时间（变更需走客服解绑）
+  platform_user_id TEXT,                            -- 关联的用户内部编号（工作台数据源；导游也是分销用户）
   must_change_password INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'enabled',           -- enabled | disabled
   last_login_at INTEGER,
@@ -52,149 +51,162 @@ CREATE TABLE IF NOT EXISTS guide_status_history (
 CREATE TABLE IF NOT EXISTS guide_cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guide_id INTEGER NOT NULL UNIQUE REFERENCES guides(id),
-  code TEXT NOT NULL UNIQUE,                       -- 专属码，如 gk3f9q
+  code TEXT NOT NULL UNIQUE,                       -- 手卡码（= 该导游关联用户的邀请码，一码一名义用户）
   template_version TEXT NOT NULL DEFAULT 'v1',
   created_at INTEGER NOT NULL,
   disabled_at INTEGER
 );
 
--- 扫码事件（听着游后端上报；同一访客同一天多条也保留原始记录，统计时去重）
+-- ---------- 全员分销主体 ----------
+
+-- 用户（人人自动参与：注册即有邀请码；openid 为分账接收方）
+CREATE TABLE IF NOT EXISTS users (
+  user_id TEXT PRIMARY KEY,                        -- 听着游用户内部编号
+  openid TEXT,                                     -- 小程序 openId（分账接收方）
+  name TEXT,                                       -- 姓名（分账实名校验，可空）
+  invite_code TEXT NOT NULL UNIQUE,                -- 邀请码（注册自动生成）
+  registered_at INTEGER,                           -- 注册时间
+  created_at INTEGER NOT NULL
+);
+
+-- 扫码事件（user_id = 被扫的邀请人；同一访客同日多条保留，统计时去重）
 CREATE TABLE IF NOT EXISTS scan_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL,
+  user_id TEXT NOT NULL,
   code TEXT NOT NULL,
   visitor_id TEXT NOT NULL,
   ts INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_scan_guide_visitor_ts ON scan_events(guide_id, visitor_id, ts);
+CREATE INDEX IF NOT EXISTS idx_scan_user_visitor_ts ON scan_events(user_id, visitor_id, ts);
 CREATE INDEX IF NOT EXISTS idx_scan_ts ON scan_events(ts);
 
--- 归属绑定（一个游客只有一条，首次归属，不可覆盖、不可删除）
+-- 邀请绑定（一个用户一条：user → 邀请人；首次归属，不可覆盖、不可自绑、不可删除）
 CREATE TABLE IF NOT EXISTS bindings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id TEXT NOT NULL UNIQUE,                    -- 听着游用户内部编号
-  guide_id INTEGER NOT NULL,
-  guide_no TEXT NOT NULL,
-  visitor_id TEXT,                                 -- 绑定来源访客 ID（可反查注册前扫码记录）
+  user_id TEXT NOT NULL UNIQUE,                    -- 被邀请人（购买者）
+  inviter_user_id TEXT NOT NULL,                   -- 一级邀请人
+  visitor_id TEXT,
   source_type TEXT NOT NULL DEFAULT 'scan',       -- scan | manual
-  source_ref TEXT NOT NULL DEFAULT '',             -- 依据（首次扫码的导游码与时间等）
-  first_source_at INTEGER NOT NULL,                -- 首次有效来源时间
-  bound_at INTEGER NOT NULL,                      -- 正式绑定时间
+  source_ref TEXT NOT NULL DEFAULT '',
+  first_source_at INTEGER NOT NULL,
+  bound_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
 
--- 绑定尝试留痕（重复扫码、后期改绑尝试均记录，便于归属查询与争议处理）
+-- 绑定尝试留痕（重复扫码、自绑尝试、改绑尝试均记录）
 CREATE TABLE IF NOT EXISTS binding_attempts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
-  guide_id INTEGER NOT NULL,
-  result TEXT NOT NULL,                           -- created | kept_existing
+  inviter_user_id TEXT NOT NULL,
+  result TEXT NOT NULL,                           -- created | kept_existing | rejected
   detail TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
 
--- 注册事件（听着游后端上报；按现有绑定/访客首次扫码归属到导游，与扫码、绑定分开统计）
+-- 注册事件（听着游上报；带 openid 建立用户身份；按邀请人归属统计）
 CREATE TABLE IF NOT EXISTS registration_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL,
-  user_id TEXT NOT NULL UNIQUE,                 -- 一人只记一次注册
+  inviter_user_id TEXT,                           -- 归属邀请人（可空 = 无归属）
+  user_id TEXT NOT NULL UNIQUE,
   visitor_id TEXT,
   ts INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_reg_guide_ts ON registration_events(guide_id, ts);
+CREATE INDEX IF NOT EXISTS idx_reg_inviter_ts ON registration_events(inviter_user_id, ts);
 
+-- 收益规则（全局一套，版本化；比例 = 一级 + 二级 = 10% 对齐分账上限）
 CREATE TABLE IF NOT EXISTS rule_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER,                           -- NULL = 全局默认规则；指定导游 = 专属规则（优先于全局）
-  rate_bps INTEGER NOT NULL,                      -- 3000 = 30%
+  level1_bps INTEGER NOT NULL,                    -- 一级（直接邀请人）比例，700 = 7%
+  level2_bps INTEGER NOT NULL,                    -- 二级（邀请人的邀请人）比例，300 = 3%；邀请人无上级时并入一级拿满
   waiting_days INTEGER NOT NULL DEFAULT 7,        -- 结算等待期（天）
-  attribute_days INTEGER,                        -- 计佣锁客期（天）：游客绑定后 N 天内的订单计佣，期外不计佣；NULL = 永久
-  scope TEXT NOT NULL DEFAULT '["base","membership"]', -- 计佣商品范围 JSON
-  channels TEXT NOT NULL DEFAULT '[]',             -- 适用渠道 JSON（空数组=全部）
+  attribute_days INTEGER,                        -- 锁客期：绑定后 N 天内订单计佣；NULL = 永久
+  scope TEXT NOT NULL DEFAULT '["base","membership"]',
+  channels TEXT NOT NULL DEFAULT '[]',
   note TEXT NOT NULL DEFAULT '',
   effective_from INTEGER NOT NULL,
   created_by TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
 
--- 订单快照（听着游后端上报支付事件后落库；不归属本系统的订单也留档便于归属查询）
+-- 订单快照（听着游上报支付事件后落库；不归属本系统的订单也留档便于归属查询）
 CREATE TABLE IF NOT EXISTS order_snapshots (
   order_no TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  guide_id INTEGER,                               -- 归属导游（未绑定/不计佣时仍尽量记录归属）
   order_type TEXT NOT NULL,                       -- base | membership | theme
   goods_name TEXT NOT NULL DEFAULT '',
   scenic_name TEXT NOT NULL DEFAULT '',
   paid_fen INTEGER NOT NULL,                      -- 实付（分，已扣优惠）
   channel TEXT NOT NULL DEFAULT 'wxpay',
-  rate_bps INTEGER,
-  rule_version_id INTEGER,
-  benefit_opened INTEGER NOT NULL DEFAULT 0,      -- 权益正常开通
-  channel_settled INTEGER NOT NULL DEFAULT 0,     -- 支付渠道已结算
-  listening_started INTEGER NOT NULL DEFAULT 0,   -- 购买后是否开始收听
-  valid_deal INTEGER NOT NULL DEFAULT 1,          -- 是否有效成交（退款成功后置 0）
+  benefit_opened INTEGER NOT NULL DEFAULT 0,
+  channel_settled INTEGER NOT NULL DEFAULT 0,
+  listening_started INTEGER NOT NULL DEFAULT 0,
+  transaction_id TEXT,                             -- 微信支付订单号（分账指令必填）
+  valid_deal INTEGER NOT NULL DEFAULT 1,
   refund_fen INTEGER NOT NULL DEFAULT 0,
-  no_commission_reason TEXT NOT NULL DEFAULT '',   -- 未计佣原因
+  no_commission_reason TEXT NOT NULL DEFAULT '',
   paid_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_orders_guide ON order_snapshots(guide_id, paid_at);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON order_snapshots(user_id, paid_at);
 
--- 佣金记录（每条订单最多一条）
+-- 佣金（一单最多两条：-L1 一级 / -L2 二级；顶端拿满时只有 -L1 且金额为合并比例）
 CREATE TABLE IF NOT EXISTS commissions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  order_no TEXT NOT NULL UNIQUE REFERENCES order_snapshots(order_no),
-  guide_id INTEGER NOT NULL,
-  base_fen INTEGER NOT NULL,                      -- 计佣基数（=订单分摊实付）
-  rate_bps INTEGER NOT NULL,
-  amount_fen INTEGER NOT NULL,                    -- 佣金 = round(基数 × 比例)
-  status TEXT NOT NULL DEFAULT 'pending_settle',  -- pending_settle | settled | frozen | revoked | pending_deduct
-  frozen_reason TEXT NOT NULL DEFAULT '',         -- after_sale | risk
-  prev_status TEXT,                               -- 冻结前状态（解冻恢复用）
-  frozen_fen INTEGER NOT NULL DEFAULT 0,          -- 当前实际冻入冻结池的金额（完成扣回时按此解冻）
-  deduct_left_fen INTEGER NOT NULL DEFAULT 0,     -- 待抵扣剩余（pending_deduct 状态时的逐单债务）
-  expected_settle_at INTEGER NOT NULL,             -- 预计可结算时间
+  commission_no TEXT NOT NULL UNIQUE,             -- 佣金单号 = 订单号-L1/-L2（分账指令幂等键）
+  order_no TEXT NOT NULL,
+  level INTEGER NOT NULL,                          -- 1 | 2
+  beneficiary_user_id TEXT NOT NULL,               -- 受益用户（一级=邀请人；二级=邀请人的邀请人）
+  base_fen INTEGER NOT NULL,
+  level_bps INTEGER NOT NULL,                      -- 该条适用的比例（顶端拿满为 level1+level2）
+  amount_fen INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending_settle',  -- pending_settle | sharing | shared | share_failed | frozen | revoked | pending_deduct
+  frozen_reason TEXT NOT NULL DEFAULT '',
+  prev_status TEXT,
+  frozen_fen INTEGER NOT NULL DEFAULT 0,
+  deduct_left_fen INTEGER NOT NULL DEFAULT 0,
+  expected_settle_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_commissions_guide ON commissions(guide_id, status);
+CREATE INDEX IF NOT EXISTS idx_commissions_user ON commissions(beneficiary_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_commissions_order ON commissions(order_no);
 
--- 佣金流水（一切变动只增不改，人工调整也走新流水）
+-- 佣金流水（一切变动只增不改）
 CREATE TABLE IF NOT EXISTS commission_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   commission_id INTEGER NOT NULL,
-  guide_id INTEGER NOT NULL,
+  commission_no TEXT NOT NULL,
+  beneficiary_user_id TEXT NOT NULL,
   order_no TEXT NOT NULL,
-  type TEXT NOT NULL,                             -- created | settled | frozen | unfrozen | revoked | to_pending_deduct | deducted
+  level INTEGER NOT NULL,
+  type TEXT NOT NULL,                             -- created | share_requested | share_succeeded | share_failed | share_retry | frozen | unfrozen | revoked | return_requested | return_succeeded | return_failed | deducted
   amount_fen INTEGER NOT NULL,
   reason TEXT NOT NULL DEFAULT '',
-  ref_type TEXT NOT NULL DEFAULT '',              -- after_sale | withdrawal | manual | risk | settlement
+  ref_type TEXT NOT NULL DEFAULT '',
   ref_id INTEGER,
   operator TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_ce_guide ON commission_events(guide_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ce_user ON commission_events(beneficiary_user_id, created_at);
 
--- 导游余额（与流水同一事务更新，随时可由流水重算核对）
-CREATE TABLE IF NOT EXISTS guide_balances (
-  guide_id INTEGER PRIMARY KEY,
-  pending_settle_fen INTEGER NOT NULL DEFAULT 0,  -- 待结算
-  withdrawable_fen INTEGER NOT NULL DEFAULT 0,    -- 可提现
-  frozen_fen INTEGER NOT NULL DEFAULT 0,           -- 冻结
-  pending_deduct_fen INTEGER NOT NULL DEFAULT 0,  -- 待抵扣
-  occupied_fen INTEGER NOT NULL DEFAULT 0,         -- 提现占用
-  paid_out_fen INTEGER NOT NULL DEFAULT 0,          -- 已打款
-  revoked_fen INTEGER NOT NULL DEFAULT 0,           -- 已撤销（累计）
+-- 用户余额（受益人维度；与流水同一事务更新）
+CREATE TABLE IF NOT EXISTS user_balances (
+  user_id TEXT PRIMARY KEY,
+  pending_settle_fen INTEGER NOT NULL DEFAULT 0,
+  sharing_fen INTEGER NOT NULL DEFAULT 0,
+  shared_fen INTEGER NOT NULL DEFAULT 0,
+  frozen_fen INTEGER NOT NULL DEFAULT 0,
+  pending_deduct_fen INTEGER NOT NULL DEFAULT 0,
+  revoked_fen INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
 
--- 售后（客服登记即触发涉单佣金冻结）
+-- 售后（登记即冻结涉单全部佣金——一单最多两条各自冻结）
 CREATE TABLE IF NOT EXISTS after_sales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_no TEXT NOT NULL,
-  guide_id INTEGER,
   type TEXT NOT NULL,                              -- full | partial
   refund_fen INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'processing',       -- processing | completed | cancelled
+  status TEXT NOT NULL DEFAULT 'processing',
   reason TEXT NOT NULL DEFAULT '',
   registered_by TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
@@ -202,44 +214,13 @@ CREATE TABLE IF NOT EXISTS after_sales (
   resolved_at INTEGER
 );
 
-CREATE TABLE IF NOT EXISTS withdrawals (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  withdraw_no TEXT NOT NULL UNIQUE,
-  guide_id INTEGER NOT NULL,
-  amount_fen INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'reviewing',       -- reviewing | transferring | paid | failed | unknown | on_hold
-  note TEXT NOT NULL DEFAULT '',
-  reject_reason TEXT NOT NULL DEFAULT '',
-  payment_no TEXT UNIQUE,                         -- 支付请求号，防重复发款
-  reviewed_by TEXT,
-  created_at INTEGER NOT NULL,
-  reviewed_at INTEGER,
-  transferred_at INTEGER,
-  resolved_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_wd_guide ON withdrawals(guide_id, created_at);
-
--- 打款凭据（申请、打款、查询可互查）
-CREATE TABLE IF NOT EXISTS withdrawal_transfers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  withdrawal_id INTEGER NOT NULL,
-  withdraw_no TEXT NOT NULL,
-  payment_no TEXT NOT NULL,
-  action TEXT NOT NULL,                            -- pay | query | resolve
-  result TEXT NOT NULL,                            -- success | fail | unknown
-  detail TEXT NOT NULL DEFAULT '',
-  operator TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS feedbacks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL,
-  category TEXT NOT NULL,                          -- commission | withdrawal | other
+  guide_id INTEGER NOT NULL,                       -- 提交者（工作台用户=导游）
+  category TEXT NOT NULL,
   content TEXT NOT NULL,
   order_no TEXT NOT NULL DEFAULT '',
-  withdrawal_id INTEGER,
-  status TEXT NOT NULL DEFAULT 'open',            -- open | resolved
+  status TEXT NOT NULL DEFAULT 'open',
   reply TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   resolved_at INTEGER

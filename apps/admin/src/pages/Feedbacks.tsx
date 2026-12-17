@@ -39,7 +39,7 @@ export default function FeedbacksPage() {
       dataSource={rows}
       columns={[
         { title: 'ID', dataIndex: 'id' },
-        { title: '导游ID', dataIndex: 'guide_id' },
+        { title: '提交者', dataIndex: 'guide_id' },
         { title: '类别', dataIndex: 'category', render: (c) => CATEGORY[c] ?? c },
         { title: '内容', dataIndex: 'content' },
         { title: '关联订单', dataIndex: 'order_no', render: (v) => v || '-' },

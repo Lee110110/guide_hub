@@ -4,7 +4,9 @@ import { api, fen2yuan, ts2str, ORDER_TYPE_TEXT, COMMISSION_STATUS } from '../ap
 
 const TONE: Record<string, string> = {
   pending_settle: '#fa8c16',
-  settled: '#52c41a',
+  sharing: '#1677ff',
+  shared: '#52c41a',
+  share_failed: '#ff4d4f',
   frozen: '#ff4d4f',
   revoked: '#999',
   pending_deduct: '#722ed1',
@@ -57,10 +59,13 @@ export default function OrdersPage() {
                       {COMMISSION_STATUS[o.commissionStatus]?.text ?? o.commissionStatus}
                     </span>
                     {o.commissionStatus === 'pending_settle' && (
-                      <span style={{ color: '#999' }}> · 预计 {ts2str(o.expectedSettleAt)} 满足条件后可提现</span>
+                      <span style={{ color: '#999' }}> · 预计 {ts2str(o.expectedSettleAt)} 满足条件后发起分账</span>
+                    )}
+                    {o.commissionStatus === 'share_failed' && (
+                      <span style={{ color: '#999' }}> · 分账失败待平台处理，无需操作</span>
                     )}
                     {o.commissionStatus === 'pending_deduct' && (
-                      <span style={{ color: '#999' }}> · 已打款佣金被扣回，后续新收益优先抵扣</span>
+                      <span style={{ color: '#999' }}> · 分账回退失败形成追缴，后续分账收益优先抵扣</span>
                     )}
                   </>
                 ) : (

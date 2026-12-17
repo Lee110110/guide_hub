@@ -10,7 +10,6 @@ import AttributionPage from './pages/Attribution';
 import RulesPage from './pages/Rules';
 import OrdersPage from './pages/Orders';
 import AfterSalesPage from './pages/AfterSales';
-import WithdrawalsPage from './pages/Withdrawals';
 import CommissionsPage from './pages/Commissions';
 import StatsGuidesPage from './pages/StatsGuides';
 import FeedbacksPage from './pages/Feedbacks';
@@ -43,7 +42,6 @@ export default function App() {
           <Route path="rules" element={<RulesPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="after-sales" element={<AfterSalesPage />} />
-          <Route path="withdrawals" element={<WithdrawalsPage />} />
           <Route path="commissions" element={<CommissionsPage />} />
           <Route path="stats-guides" element={<StatsGuidesPage />} />
           <Route path="feedbacks" element={<FeedbacksPage />} />

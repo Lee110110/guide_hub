@@ -52,7 +52,7 @@ export default function WeChatPage() {
               <List.Item extra={ts2str(bound.boundAt)}>绑定时间</List.Item>
             </List>
             <div style={{ fontSize: 12, color: '#999', marginTop: 12, lineHeight: 1.7 }}>
-              提现申请将打款至此微信零钱（打款时进行实名校验）。
+              佣金将分账至此微信零钱（分账时进行实名校验）。
               <br />
               如需变更收款微信，请联系平台客服处理（防止账号被盗后修改收款人）。
             </div>
@@ -63,9 +63,9 @@ export default function WeChatPage() {
           <div style={{ background: '#fff', borderRadius: 12, padding: 16, marginBottom: 12 }}>
             <div style={{ fontWeight: 700, marginBottom: 8 }}>为什么需要绑定收款微信？</div>
             <div style={{ fontSize: 13, color: '#666', lineHeight: 1.8 }}>
-              提现金额将直接打款至您绑定的微信零钱（实时到账）。
+              佣金将通过微信支付分账实时打入您绑定的微信零钱。
               绑定时会校验收款实名，确保钱打到您本人微信。
-              <b>未绑定收款微信无法发起提现申请。</b>
+              <b>未绑定收款微信，佣金无法发起分账。</b>
             </div>
           </div>
           <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>

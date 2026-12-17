@@ -49,7 +49,7 @@ export default function AppLayout() {
             }
           >
             {tabs.find((t) => t.key === loc.pathname)?.title ??
-              ({ '/withdrawals': '提现', '/rules': '合作规则', '/wechat': '绑定收款微信' } as any)[loc.pathname] ??
+              ({ '/rules': '合作规则', '/wechat': '绑定收款微信' } as any)[loc.pathname] ??
               ''}
           </NavBar>
         )}

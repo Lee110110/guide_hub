@@ -4,19 +4,23 @@ import { Toast, Dialog } from 'antd-mobile';
 import { RightOutline } from 'antd-mobile-icons';
 import { api, fen2yuan, setToken } from '../api';
 
+// 分账模式钱包：佣金经微信支付分账实时打入绑定的微信零钱（无提现动作）
 export default function HomePage() {
   const nav = useNavigate();
   const [w, setW] = useState<any>(null);
   const [me, setMe] = useState<any>(null);
+  const [wechat, setWechat] = useState<any>(null);
 
   const load = async () => {
     try {
-      const [wallet, me] = await Promise.all([
+      const [wallet, me, wc] = await Promise.all([
         api('GET', '/api/guide/me/wallet'),
         api('GET', '/api/guide/me'),
+        api('GET', '/api/guide/me/wechat'),
       ]);
       setW(wallet);
       setMe(me);
+      setWechat(wc);
     } catch (e: any) {
       Toast.show(e.message);
     }
@@ -65,34 +69,42 @@ export default function HomePage() {
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 12, opacity: 0.9 }}>可提现（元）</div>
-            <div style={{ fontSize: 32, fontWeight: 800 }}>{fen2yuan(b.withdrawableFen)}</div>
+            <div style={{ fontSize: 12, opacity: 0.9 }}>已分账到零钱（元）</div>
+            <div style={{ fontSize: 32, fontWeight: 800 }}>{fen2yuan(b.sharedFen)}</div>
           </div>
         </div>
-        <div style={{ marginTop: 16 }}>
-          <button
-            onClick={() => nav('/withdrawals')}
-            style={{
-              background: '#fff',
-              color: '#ff7a2f',
-              border: 'none',
-              borderRadius: 20,
-              padding: '8px 24px',
-              fontSize: 15,
-              fontWeight: 700,
-            }}
-          >
-            提现（满 10 元全额申请）
-          </button>
+        <div style={{ marginTop: 14, fontSize: 12, opacity: 0.9, lineHeight: 1.7 }}>
+          佣金通过微信支付分账实时打入您绑定的收款微信
+          <br />
+          {wechat?.bound
+            ? `收款微信：${wechat.wxName}（${wechat.wxOpenidMasked}）`
+            : '⚠ 尚未绑定收款微信，佣金无法分账——请先绑定'}
         </div>
+        {!wechat?.bound && (
+          <div style={{ marginTop: 12 }}>
+            <button
+              onClick={() => nav('/wechat')}
+              style={{
+                background: '#fff',
+                color: '#ff7a2f',
+                border: 'none',
+                borderRadius: 20,
+                padding: '8px 24px',
+                fontSize: 15,
+                fontWeight: 700,
+              }}
+            >
+              去绑定收款微信
+            </button>
+          </div>
+        )}
       </div>
 
       <div style={{ background: '#fff', borderRadius: 16, padding: '8px 16px', marginTop: 12 }}>
-        <Row label="待结算" value={fen2yuan(b.pendingSettleFen)} hint="等待期满且条件满足后转可提现" />
+        <Row label="待结算" value={fen2yuan(b.pendingSettleFen)} hint="等待期满且条件满足后发起分账" />
+        <Row label="分账中" value={fen2yuan(b.sharingFen)} hint="分账指令已发出，等待微信确认结果" />
         <Row label="冻结" value={fen2yuan(b.frozenFen)} hint="处理中售后或风险冻结，解冻后恢复" />
-        <Row label="待抵扣" value={fen2yuan(b.pendingDeductFen)} hint="已打款后退款的扣回，后续新收益优先抵扣" />
-        <Row label="提现占用" value={fen2yuan(b.occupiedFen)} hint="提现申请处理中，成功扣减/失败释放" />
-        <Row label="累计已打款" value={fen2yuan(b.paidOutFen)} />
+        <Row label="待抵扣" value={fen2yuan(b.pendingDeductFen)} hint="退款后回退失败的追缴，后续分账收益优先抵扣" />
       </div>
 
       <div style={{ background: '#fff', borderRadius: 16, padding: '8px 16px', marginTop: 12 }}>
@@ -103,7 +115,8 @@ export default function HomePage() {
       <div style={{ background: '#fff', borderRadius: 16, padding: '4px 16px', marginTop: 12 }}>
         {[
           ['/card', '我的手卡', '专属码 · 高清下载 · 使用说明'],
-          ['/rules', '合作规则', '比例 · 结算 · 退款扣回说明'],
+          ['/wechat', '收款微信', wechat?.bound ? `已绑定 ${wechat.wxName} · 变更联系客服` : '未绑定（佣金无法分账）'],
+          ['/rules', '合作规则', '比例 · 分账 · 退款扣回说明'],
         ].map(([path, title, desc]) => (
           <div
             key={path}

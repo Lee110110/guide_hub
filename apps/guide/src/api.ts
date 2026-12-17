@@ -74,17 +74,10 @@ export const ORDER_TYPE_TEXT: Record<string, string> = {
 
 export const COMMISSION_STATUS: Record<string, { text: string; tone?: string }> = {
   pending_settle: { text: '待结算', tone: 'warning' },
-  settled: { text: '可提现', tone: 'success' },
+  sharing: { text: '分账中', tone: 'processing' },
+  shared: { text: '已分账', tone: 'success' },
+  share_failed: { text: '分账失败', tone: 'danger' },
   frozen: { text: '冻结', tone: 'danger' },
   revoked: { text: '已撤销' },
-  pending_deduct: { text: '待抵扣' },
-};
-
-export const WITHDRAWAL_STATUS: Record<string, string> = {
-  reviewing: '审核中',
-  transferring: '转账处理中',
-  paid: '打款成功',
-  failed: '明确失败或驳回',
-  unknown: '结果不明（处理中）',
-  on_hold: '暂停待复核',
+  pending_deduct: { text: '待抵扣', tone: 'default' },
 };

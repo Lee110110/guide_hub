@@ -66,9 +66,10 @@ export default function StatsGuidesPage() {
         dataSource={rows}
         pagination={false}
         columns={[
-          { title: '编号', dataIndex: 'guide_no' },
-          { title: '导游', dataIndex: 'guideName' },
-          { title: '状态', dataIndex: 'status', render: (s) => <Tag color={GUIDE_STATUS[s]?.color}>{GUIDE_STATUS[s]?.text}</Tag> },
+          { title: '用户编号', dataIndex: 'userId' },
+          { title: '姓名', dataIndex: 'name' },
+          { title: '邀请码', dataIndex: 'inviteCode' },
+          { title: '邀请人数', dataIndex: 'inviteeCount' },
           { title: '扫码访客', dataIndex: 'scanVisitors' },
           { title: '新增注册', dataIndex: 'registrations' },
           { title: '新增绑定', dataIndex: 'newBindings' },
@@ -82,7 +83,7 @@ export default function StatsGuidesPage() {
               const b = r.balances ?? {};
               return (
                 <span style={{ fontSize: 12 }}>
-                  待结算 ¥{fen2yuan(b.pending_settle_fen)} · 可提现 ¥{fen2yuan(b.withdrawable_fen)} · 冻结 ¥{fen2yuan(b.frozen_fen)} · 待抵扣 ¥{fen2yuan(b.pending_deduct_fen)}
+                  待结算 ¥{fen2yuan(b.pending_settle_fen)} · 分账中 ¥{fen2yuan(b.sharing_fen)} · 已分账 ¥{fen2yuan(b.shared_fen)} · 冻结 ¥{fen2yuan(b.frozen_fen)} · 待抵扣 ¥{fen2yuan(b.pending_deduct_fen)}
                 </span>
               );
             },

@@ -23,8 +23,9 @@ export const config = {
   get cardLinkPrefix(): string {
     return process.env.CARD_LINK_PREFIX || 'https://listen.tingzheyou.example/scan';
   },
-  get transferAdapter(): 'mock' | 'wechat' {
-    return process.env.TRANSFER_ADAPTER === 'wechat' ? 'wechat' : 'mock';
+  /** 分账适配器模式：mock（演示）/ wechat（微信支付分账，开通后实现 profitSharingAdapter TODO） */
+  get profitSharingMode(): 'mock' | 'wechat' {
+    return process.env.PROFIT_SHARING_MODE === 'wechat' ? 'wechat' : 'mock';
   },
   /** 收款微信授权模式：mock（演示）/ wechat（公众号网页授权，需已认证服务号） */
   get wechatAuthMode(): 'mock' | 'wechat' {

@@ -30,7 +30,7 @@ export function integrationRouter(db: DB): express.Router {
   const bindSchema = z.object({
     userId: z.string().min(1),
     visitorId: z.string().optional(),
-    guideCode: z.string().optional(),
+    code: z.string().optional(),
   });
   r.post('/bind', (req, res) => {
     const parsed = bindSchema.safeParse(req.body);
@@ -41,6 +41,7 @@ export function integrationRouter(db: DB): express.Router {
   const regSchema = z.object({
     userId: z.string().min(1),
     visitorId: z.string().optional(),
+    openid: z.string().optional(), // 小程序 openId（分账接收方）
     ts: z.number().int().optional(),
   });
   r.post('/user-registered', (req, res) => {
@@ -57,6 +58,7 @@ export function integrationRouter(db: DB): express.Router {
     orderNo: z.string().min(1),
     userId: z.string().min(1),
     orderType: z.enum(['base', 'membership', 'theme']),
+    transactionId: z.string().optional(), // 微信支付订单号（分账指令必填，建议必传）
     goodsName: z.string().optional(),
     scenicName: z.string().optional(),
     paidFen: z.number().int().min(0),

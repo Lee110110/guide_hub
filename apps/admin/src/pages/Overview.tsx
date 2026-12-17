@@ -38,11 +38,10 @@ export default function OverviewPage() {
   const pools = data?.balances ?? {};
   const poolCards: [string, string, string][] = [
     ['pending_settle_fen', '待结算', '#fa8c16'],
-    ['withdrawable_fen', '可提现', '#52c41a'],
+    ['sharing_fen', '分账中', '#1677ff'],
+    ['shared_fen', '已分账', '#52c41a'],
     ['frozen_fen', '冻结', '#ff4d4f'],
     ['pending_deduct_fen', '待抵扣', '#722ed1'],
-    ['occupied_fen', '提现占用', '#1677ff'],
-    ['paid_out_fen', '已打款', '#13c2c2'],
   ];
 
   return (
@@ -66,7 +65,7 @@ export default function OverviewPage() {
         ))}
       </div>
 
-      <Card title="资金池（全平台导游合计）" size="small" style={{ marginTop: 16 }}>
+      <Card title="资金池（全平台导游合计，分账模式）" size="small" style={{ marginTop: 16 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
           {poolCards.map(([k, label, color]) => (
             <div key={k} style={{ padding: 12, background: '#fafafa', borderRadius: 8 }}>

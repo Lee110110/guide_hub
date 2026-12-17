@@ -80,7 +80,7 @@ export default function AfterSalesPage() {
         columns={[
           { title: 'ID', dataIndex: 'id' },
           { title: '订单号', dataIndex: 'order_no' },
-          { title: '导游', render: (_, r) => (r.guide_no ? `${r.guide_no} ${r.guide_name}` : '-') },
+          { title: '商品', render: (_, r) => r.goods_name ?? '-' },
           { title: '商品', render: (_, r) => `${ORDER_TYPE_TEXT[r.order_type] ?? ''} ${r.goods_name ?? ''}` },
           { title: '类型', render: (_, r) => (r.type === 'full' ? '全额' : '部分') },
           { title: '登记退款额（元）', render: (_, r) => fen2yuan(r.refund_fen) },

@@ -2,8 +2,6 @@ import type { DB } from '../db.js';
 import { randCode, nowTs } from '../config.js';
 import { hashPassword } from '../auth.js';
 import { ensureBalance } from '../db.js';
-import { resolveRule } from './orders.js';
-import { resolveWechatOpenId } from './wechatAuthAdapter.js';
 
 export interface GuideRow {
   id: number;
@@ -38,8 +36,12 @@ export function listGuides(db: DB, opts: { status?: string; q?: string } = {}): 
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   return db
     .prepare(
-      `SELECT g.*, b.pending_settle_fen, b.withdrawable_fen, b.frozen_fen, b.pending_deduct_fen, b.occupied_fen, b.paid_out_fen
-       FROM guides g LEFT JOIN guide_balances b ON b.guide_id = g.id ${where} ORDER BY g.id`
+      `SELECT g.*, u.user_id AS platform_user_id2, u.name AS user_name, u.invite_code AS user_invite_code,
+              b.pending_settle_fen, b.sharing_fen, b.shared_fen, b.frozen_fen, b.pending_deduct_fen
+       FROM guides g
+       LEFT JOIN guide_accounts ga ON ga.guide_id = g.id
+       LEFT JOIN users u ON u.user_id = ga.platform_user_id
+       LEFT JOIN user_balances b ON b.user_id = u.user_id ${where} ORDER BY g.id`
     )
     .all(...params);
 }
@@ -94,7 +96,7 @@ export function createGuide(
       now
     );
   const guideId = Number(info.lastInsertRowid);
-  ensureBalance(db, guideId);
+  ensureBalance(db, String(guideId));
 
   const username = input.username || input.phone;
   if (db.prepare('SELECT 1 FROM guide_accounts WHERE username = ?').get(username)) {
@@ -209,66 +211,22 @@ export function setGuidePlatformUserId(db: DB, guideId: number, platformUserId: 
   );
 }
 
-// ---------- 收款微信（提现打款至微信零钱的收款身份） ----------
-
-export function getGuideWechat(db: DB, guideId: number): {
-  bound: boolean;
-  wxName?: string;
-  wxOpenid?: string;
-  boundAt?: number;
-} {
-  const acc = db.prepare('SELECT wx_openid, wx_name, wx_bound_at FROM guide_accounts WHERE guide_id = ?').get(guideId) as any;
-  if (!acc || !acc.wx_openid) return { bound: false };
-  return { bound: true, wxName: acc.wx_name ?? '', wxOpenid: acc.wx_openid, boundAt: acc.wx_bound_at };
-}
-
-/** 绑定收款微信（导游本人操作；已绑定一律拒绝，变更走客服解绑，防盗号改收款人） */
-export function bindGuideWechat(
-  db: DB,
-  guideId: number,
-  input: { name: string; code?: string; mode: 'mock' | 'wechat' }
-): { bound: boolean; wxName: string; wxOpenid: string; boundAt: number } {
-  const existing = getGuideWechat(db, guideId);
-  if (existing.bound) {
-    throw new Error('已绑定收款微信，变更收款微信请联系平台客服（防止盗号改收款人）');
-  }
-  if (!input.name || String(input.name).trim().length < 2) {
-    throw new Error('请填写收款人实名姓名（打款时用于微信实名校验）');
-  }
-  const identity = resolveWechatOpenId(input.mode, { code: input.code });
-  const now = nowTs();
-  db.prepare(
-    'UPDATE guide_accounts SET wx_openid = ?, wx_name = ?, wx_bound_at = ? WHERE guide_id = ?'
-  ).run(identity.openid, String(input.name).trim(), now, guideId);
-  const result = getGuideWechat(db, guideId);
-  return { bound: true, wxName: result.wxName!, wxOpenid: result.wxOpenid!, boundAt: now };
-}
-
-/** 客服解绑收款微信（仅后台运营操作，留痕；导游被盗号申诉后的处理路径） */
-export function unbindGuideWechat(db: DB, guideId: number, operator: string): void {
-  const existing = getGuideWechat(db, guideId);
-  if (!existing.bound) throw new Error('该导游未绑定收款微信');
-  db.prepare(
-    'UPDATE guide_accounts SET wx_openid = NULL, wx_name = NULL, wx_bound_at = NULL WHERE guide_id = ?'
-  ).run(guideId);
-  const g = getGuide(db, guideId);
-  db.prepare(
-    `INSERT INTO guide_status_history (guide_id, from_status, to_status, reason, operator, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(guideId, g!.status, g!.status, `客服解绑收款微信（原 ${existing.wxName}）`, operator, nowTs());
-}
 
 export function guideDetail(db: DB, guideId: number): any {
   const guide = getGuide(db, guideId);
   if (!guide) throw new Error('导游不存在');
   const account = db.prepare('SELECT * FROM guide_accounts WHERE guide_id = ?').get(guideId) as any;
   const card = db.prepare('SELECT * FROM guide_cards WHERE guide_id = ?').get(guideId) as any;
-  const balances = db.prepare('SELECT * FROM guide_balances WHERE guide_id = ?').get(guideId) as any;
   const history = db
     .prepare('SELECT * FROM guide_status_history WHERE guide_id = ? ORDER BY id DESC')
     .all(guideId);
-  // 当前适用规则：专属优先，全局默认兜底（锁客期字段继承全局默认）
-  const rule = resolveRule(db, nowTs(), guideId);
+  // 分成数据取关联用户（导游作为普通分销用户参与）
+  const user = account?.platform_user_id
+    ? db.prepare('SELECT * FROM users WHERE user_id = ?').get(account.platform_user_id) as any
+    : null;
+  const balances = user
+    ? db.prepare('SELECT * FROM user_balances WHERE user_id = ?').get(user.user_id) ?? null
+    : null;
   return {
     guide,
     account: account
@@ -278,25 +236,12 @@ export function guideDetail(db: DB, guideId: number): any {
           status: account.status,
           lastLoginAt: account.last_login_at,
           platformUserId: account.platform_user_id,
-          wxOpenid: account.wx_openid ?? null,
-          wxName: account.wx_name ?? null,
-          wxBoundAt: account.wx_bound_at ?? null,
         }
       : null,
+    user,
     card: card ? { code: card.code, templateVersion: card.template_version, createdAt: card.created_at } : null,
-    balances: balances ?? null,
+    balances,
     statusHistory: history,
     cooperationNotes: JSON.parse(guide.cooperation_notes || '[]'),
-    applicableRule: rule
-      ? {
-          id: rule.id,
-          guideId: rule.guide_id ?? null,
-          rateBps: rule.rate_bps,
-          waitingDays: rule.waiting_days,
-          attributeDays: rule.effective_attribute_days ?? null,
-          note: rule.note,
-          effectiveFrom: rule.effective_from,
-        }
-      : null,
   };
 }

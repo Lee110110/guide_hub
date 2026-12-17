@@ -120,9 +120,9 @@ export default function GuideDetailPage() {
           style={{ marginBottom: 16 }}
           type="info"
           showIcon
-          message={`当前适用规则：分成 ${(data.applicableRule.rateBps / 100).toFixed(0)}% · 等待期 ${data.applicableRule.waitingDays} 天 · 锁客期 ${
-            data.applicableRule.attributeDays == null ? '永久' : `${data.applicableRule.attributeDays} 天`
-          } · ${data.applicableRule.guideId ? '专属规则' : '全局默认'} · 生效 ${ts2str(data.applicableRule.effectiveFrom)}`}
+          message={`当前规则：一级 ${(data.applicableRule?.level1Bps / 100).toFixed(0)}% + 二级 ${(data.applicableRule?.level2Bps / 100).toFixed(0)}% · 等待期 ${data.applicableRule?.waitingDays} 天 · 锁客期 ${
+            data.applicableRule?.attributeDays == null ? '永久' : `${data.applicableRule?.attributeDays} 天`
+          } · 生效 ${ts2str(data.applicableRule?.effectiveFrom)}`}
         />
       )}
 
@@ -154,11 +154,10 @@ export default function GuideDetailPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
               {[
                 ['待结算', bal.pending_settle_fen, '#fa8c16'],
-                ['可提现', bal.withdrawable_fen, '#52c41a'],
+                ['分账中', bal.sharing_fen, '#1677ff'],
+                ['已分账', bal.shared_fen, '#52c41a'],
                 ['冻结', bal.frozen_fen, '#ff4d4f'],
                 ['待抵扣', bal.pending_deduct_fen, '#722ed1'],
-                ['提现占用', bal.occupied_fen, '#1677ff'],
-                ['已打款', bal.paid_out_fen, '#13c2c2'],
               ].map(([label, fen, color]: any) => (
                 <div key={label} style={{ padding: 10, background: '#fafafa', borderRadius: 8 }}>
                   <div style={{ color: '#999', fontSize: 12 }}>{label}</div>
@@ -170,7 +169,7 @@ export default function GuideDetailPage() {
               style={{ marginTop: 12 }}
               type="info"
               showIcon
-              message="待结算 ≠ 可提现；冻结与待抵扣不计入可提现。所有变动见佣金流水。"
+              message="待结算 = 微信侧冻结未发起分账；待抵扣 = 分账回退失败的追缴。所有变动见佣金流水。"
             />
           </Card>
 

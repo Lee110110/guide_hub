@@ -4,21 +4,19 @@ import { api, fen2yuan, ts2str, COMMISSION_EVENT_TYPE } from '../api';
 
 export default function CommissionsPage() {
   const [rows, setRows] = useState<any[]>([]);
-  const [guideId, setGuideId] = useState<string>();
-  const [guides, setGuides] = useState<any[]>([]);
-  const { modal, message } = AntApp.useApp();
+  const [userId, setUserId] = useState<string>();
+    const { modal, message } = AntApp.useApp();
 
   const load = async () => {
     const params = new URLSearchParams();
-    if (guideId) params.set('guideId', guideId);
+    if (userId) params.set('userId', userId);
     setRows(await api('GET', `/api/admin/commissions?${params}`));
   };
   useEffect(() => {
-    api('GET', '/api/admin/guides').then(setGuides).catch(() => {});
-  }, []);
+      }, []);
   useEffect(() => {
     load();
-  }, [guideId]);
+  }, [userId]);
 
   const runSettlement = () => {
     modal.confirm({
@@ -56,10 +54,9 @@ export default function CommissionsPage() {
         <Select
           style={{ width: 200 }}
           allowClear
-          placeholder="按导游筛选"
-          value={guideId}
-          onChange={setGuideId}
-          options={guides.map((g) => ({ label: `${g.guide_no} ${g.display_name}`, value: String(g.id) }))}
+          placeholder="按用户编号筛选"
+          value={userId}
+          onChange={setUserId}
         />
         <Button type="primary" onClick={runSettlement}>
           运行结算扫描
@@ -73,7 +70,8 @@ export default function CommissionsPage() {
         columns={[
           { title: '流水号', dataIndex: 'id' },
           { title: '时间', render: (_, r) => ts2str(r.created_at) },
-          { title: '导游ID', dataIndex: 'guide_id' },
+          { title: '受益用户', dataIndex: 'beneficiary_user_id' },
+          { title: '级别', render: (_: any, r: any) => (r.level === 1 ? '一级' : r.level === 2 ? '二级' : '-') },
           { title: '订单号', dataIndex: 'order_no' },
           {
             title: '类型',
