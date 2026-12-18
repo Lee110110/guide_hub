@@ -113,19 +113,26 @@ CREATE TABLE IF NOT EXISTS registration_events (
 );
 CREATE INDEX IF NOT EXISTS idx_reg_inviter_ts ON registration_events(inviter_user_id, ts);
 
--- 收益规则（全局一套，版本化；比例 = 一级 + 二级 = 10% 对齐分账上限）
+-- 收益规则（版本化：比例/范围/等待期；锁客期已独立到 global_settings）
 CREATE TABLE IF NOT EXISTS rule_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   level1_bps INTEGER NOT NULL,                    -- 一级（直接邀请人）比例，700 = 7%
   level2_bps INTEGER NOT NULL,                    -- 二级（邀请人的邀请人）比例，300 = 3%；邀请人无上级时并入一级拿满
   waiting_days INTEGER NOT NULL DEFAULT 7,        -- 结算等待期（天）
-  attribute_days INTEGER,                        -- 锁客期：绑定后 N 天内订单计佣；NULL = 永久
+  attribute_days INTEGER,                        -- 【已废弃】锁客期迁移到 global_settings.lock_in_days；此列仅兼容旧数据
   scope TEXT NOT NULL DEFAULT '["base","membership"]',
   channels TEXT NOT NULL DEFAULT '[]',
   note TEXT NOT NULL DEFAULT '',
   effective_from INTEGER NOT NULL,
   created_by TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
+);
+
+-- 全局设置（独立于规则版本的键值配置：锁客期等业务政策）
+CREATE TABLE IF NOT EXISTS global_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
 -- 订单快照（听着游上报支付事件后落库；不归属本系统的订单也留档便于归属查询）

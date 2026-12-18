@@ -27,6 +27,7 @@ import {
 } from '../domain/commissions.js';
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
+import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 

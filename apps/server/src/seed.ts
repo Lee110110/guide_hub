@@ -28,8 +28,12 @@ export function seedBase(db: DB): void {
   // 上限对齐商户平台配置（分账最大比例 10%）
   db.prepare(
     `INSERT INTO rule_versions (level1_bps, level2_bps, waiting_days, attribute_days, scope, channels, note, effective_from, created_by, created_at)
-     VALUES (700, 300, 7, 90, '["base","membership"]', '[]', '默认规则：一级7%+二级3%（合计10%=分账上限），7天等待，锁客期90天', ?, 'seed', ?)`
+     VALUES (700, 300, 7, NULL, '["base","membership"]', '[]', '默认规则：一级7%+二级3%（合计10%=分账上限），7天等待', ?, 'seed', ?)`
   ).run(Date.now() - 90 * DAY, Date.now());
+  // 全局锁客期（独立于规则版本）
+  db.prepare(
+    'INSERT OR IGNORE INTO global_settings (key, value, updated_at) VALUES (?, ?, ?)'
+  ).run('lock_in_days', '90', Date.now());
 }
 
 function fullSeed(db: DB): void {

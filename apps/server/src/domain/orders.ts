@@ -9,6 +9,7 @@ import {
 } from './commissions.js';
 import { getChain } from './bindings.js';
 import { withinAttributeWindow } from './attribute.js';
+import { getLockInDays } from './settings.js';
 
 export interface OrderPaidInput {
   orderNo: string;
@@ -53,8 +54,9 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
     noCommissionReason = '无邀请人（自然流量）';
   } else if (!rule) {
     noCommissionReason = '无生效收益规则';
-  } else if (!withinAttributeWindow(binding, rule.attribute_days, paidAt)) {
-    noCommissionReason = `锁客期外订单（绑定后 ${rule.attribute_days ?? '不限'} 天）`;
+  } else if (!withinAttributeWindow(binding, getLockInDays(db), paidAt)) {
+    const lid = getLockInDays(db);
+    noCommissionReason = `锁客期外订单（绑定后 ${lid ?? '不限'} 天）`;
   } else {
     const scope = JSON.parse(rule.scope || '[]') as string[];
     if (!scope.includes(input.orderType)) {

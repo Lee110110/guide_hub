@@ -9,6 +9,7 @@ import { getBalance } from '../db.js';
 import { userStats, resolveRange } from '../domain/stats.js';
 import { listOrders } from '../domain/orders.js';
 import { ruleAt } from '../domain/orders.js';
+import { getLockInDays } from '../domain/settings.js';
 import { config, nowTs } from '../config.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -160,7 +161,7 @@ export function guideRouter(db: DB): express.Router {
   r.get('/me/rules', (req, res) => {
     const rule = ruleAt(db, nowTs());
     if (!rule) return fail(res, 404, 40402, '暂无生效的合作规则，请联系运营');
-    const attributeDays = rule.attribute_days ?? null;
+    const attributeDays = getLockInDays(db);
     const totalBps = rule.level1_bps + rule.level2_bps;
     ok(res, {
       level1Bps: rule.level1_bps,
