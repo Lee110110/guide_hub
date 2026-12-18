@@ -34,26 +34,26 @@ function isGuideUser(db: DB, userId: string): boolean {
 }
 
 /**
- * 规则解析（多条并行生效 + 人群分层）：按订单商品类型 + 受益用户人群匹配。
- * 优先级：导游用户先找 audience='guide' 规则 → 找不到则回退 audience='default'。
- * 每层内再按 scope 匹配商品类型，同 scope 取 effective_from 最新。
+ * 规则解析（人群完全隔离）：按受益人身份严格匹配对应人群的规则。
+ * - 导游用户 → 只匹配 audience='guide' 的规则，无匹配则无佣金
+ * - 普通用户 → 只匹配 audience='default' 的规则，无匹配则无佣金
+ * 两套人群规则互不影响、互不覆盖、互不回退。
+ * 人群内再按 scope 匹配商品类型，同 scope 取 effective_from 最新。
  */
 export function ruleAt(db: DB, ts: number, orderType?: string, beneficiaryUserId?: string): any | undefined {
   const isGuide = beneficiaryUserId ? isGuideUser(db, beneficiaryUserId) : false;
-  const audiences = isGuide ? ['guide', 'default'] : ['default'];
+  const audience = isGuide ? 'guide' : 'default';
 
-  for (const audience of audiences) {
-    const candidates = db
-      .prepare(
-        "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND audience = ? ORDER BY effective_from DESC, id DESC"
-      )
-      .all(ts, audience) as any[];
+  const candidates = db
+    .prepare(
+      "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND audience = ? ORDER BY effective_from DESC, id DESC"
+    )
+    .all(ts, audience) as any[];
 
-    for (const r of candidates) {
-      if (!orderType) return r; // 未指定商品类型（展示场景）→ 该人群最新一条
-      const scope = JSON.parse(r.scope || '[]') as string[];
-      if (scope.includes(orderType)) return r;
-    }
+  for (const r of candidates) {
+    if (!orderType) return r; // 未指定商品类型（展示场景）→ 该人群最新一条
+    const scope = JSON.parse(r.scope || '[]') as string[];
+    if (scope.includes(orderType)) return r;
   }
   return undefined;
 }
@@ -130,9 +130,8 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
         paidAt,
       })
     );
-    // 二级：邀请人的邀请人（用 L2 受益人自己的规则，找不到则用 L1 规则的二级比例兜底）
-    if (chain.l2) {
-      const ruleForL2 = ruleL2 ?? ruleL1;
+    // 二级：邀请人的邀请人（严格用 L2 受益人自己的人群规则；无匹配则该级无佣金）
+    if (chain.l2 && ruleL2) {
       commissions.push(
         createCommission(db, {
           commissionNo: `${input.orderNo}-L2`,
@@ -140,8 +139,8 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
           level: 2,
           beneficiaryUserId: chain.l2.user_id,
           baseFen: input.paidFen,
-          levelBps: ruleForL2.level2_bps,
-          waitingDays: ruleForL2.waiting_days,
+          levelBps: ruleL2.level2_bps,
+          waitingDays: ruleL2.waiting_days,
           paidAt,
         })
       );

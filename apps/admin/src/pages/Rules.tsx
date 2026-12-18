@@ -98,9 +98,11 @@ export default function RulesPage() {
     const b = JSON.parse(ruleB.scope || '[]');
     return a.some((s: string) => b.includes(s));
   };
-  // 对每条 active 规则，检查是否有更新的同范围规则覆盖它
+  // 同人群同范围有更新规则 → 标记"被覆盖"（跨人群不比较）
   const isOverridden = (r: any) => {
-    return activeRules.some((o: any) => o.id !== r.id && o.effective_from > r.effective_from && scopeOverlap(r, o));
+    return activeRules.some(
+      (o: any) => o.id !== r.id && o.audience === r.audience && o.effective_from > r.effective_from && scopeOverlap(r, o)
+    );
   };
 
   return (
@@ -109,7 +111,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="多规则并行生效：不同商品类型 + 不同人群（导游/全体）各自匹配规则；同一范围取最新。导游用户优先匹配「导游专属」规则，无则回退「全体用户」。锁客期在「系统配置」页。"
+        message="多规则并行生效，人群完全隔离：普通用户只匹配「普通用户」规则，导游只匹配「导游专属」规则，互不覆盖、互不回退。同人群同范围取最新。锁客期在「系统配置」页。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
         新建规则版本
@@ -125,7 +127,7 @@ export default function RulesPage() {
             title: '人群',
             width: 80,
             render: (_: any, r: any) =>
-              r.audience === 'guide' ? <Tag color="purple">导游专属</Tag> : <Tag>全体用户</Tag>,
+              r.audience === 'guide' ? <Tag color="purple">导游专属</Tag> : <Tag>普通用户</Tag>,
           },
           {
             title: '状态',
@@ -195,10 +197,10 @@ export default function RulesPage() {
       >
         <Form form={form} layout="vertical">
           <Form.Item name="audience" label="适用人群" initialValue="default"
-            extra="导游专属 = 仅关联了导游档案的用户匹配此规则；找不到匹配则回退全体用户规则"
+            extra="普通用户和导游各自匹配对应人群的规则，互不影响、互不覆盖。导游无 guide 规则则该级无佣金"
           >
             <Select options={[
-              { label: '全体用户', value: 'default' },
+              { label: '普通用户（非导游）', value: 'default' },
               { label: '导游专属', value: 'guide' },
             ]} />
           </Form.Item>
