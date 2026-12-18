@@ -28,21 +28,21 @@ export default function RulesPage() {
         scope: v.scope,
         note: v.note,
       };
+      // 先关弹窗、重置表单——让用户立即看到列表刷新
+      setOpen(false);
+      form.resetFields();
+      setEditingId(null);
       if (editingId) {
         await api('PATCH', `/api/admin/rules/${editingId}`, body);
         message.success('规则版本已更新');
       } else {
         await api('POST', '/api/admin/rules', body);
-        modal.success({
-          title: '规则版本已创建',
-          content: `一级 ${v.level1Percent}% + 二级 ${v.level2Percent}%（合计 ${v.level1Percent + v.level2Percent}%）；仅对生效时间之后的新订单生效。`,
-        });
+        message.success(`规则已创建：一级 ${v.level1Percent}% + 二级 ${v.level2Percent}%（合计 ${v.level1Percent + v.level2Percent}%）`);
       }
-      setOpen(false);
-      form.resetFields();
-      setEditingId(null);
       await load();
     } catch (e: any) {
+      // 失败时恢复弹窗让用户修正
+      setOpen(true);
       message.error(e.message);
     } finally {
       setLoading(false);

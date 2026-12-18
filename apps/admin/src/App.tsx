@@ -7,6 +7,7 @@ import OverviewPage from './pages/Overview';
 import GuidesPage from './pages/Guides';
 import GuideDetailPage from './pages/GuideDetail';
 import UsersPage from './pages/Users';
+import UserDetailPage from './pages/UserDetail';
 import AttributionPage from './pages/Attribution';
 import RulesPage from './pages/Rules';
 import OrdersPage from './pages/Orders';
@@ -41,6 +42,7 @@ export default function App() {
           <Route path="guides" element={<GuidesPage />} />
           <Route path="guides/:id" element={<GuideDetailPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="users/:userId" element={<UserDetailPage />} />
           <Route path="attribution" element={<AttributionPage />} />
           <Route path="rules" element={<RulesPage />} />
           <Route path="orders" element={<OrdersPage />} />
