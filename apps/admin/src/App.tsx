@@ -15,6 +15,7 @@ import CommissionsPage from './pages/Commissions';
 import StatsGuidesPage from './pages/StatsGuides';
 import FeedbacksPage from './pages/Feedbacks';
 import AuditLogsPage from './pages/AuditLogs';
+import SettingsPage from './pages/Settings';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -48,6 +49,7 @@ export default function App() {
           <Route path="stats-guides" element={<StatsGuidesPage />} />
           <Route path="feedbacks" element={<FeedbacksPage />} />
           <Route path="audit-logs" element={<AuditLogsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

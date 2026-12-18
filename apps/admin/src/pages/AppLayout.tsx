@@ -12,6 +12,7 @@ import {
   BarChartOutlined,
   CommentOutlined,
   FileSearchOutlined,
+  SettingOutlined,
   LogoutOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -37,6 +38,7 @@ export default function AppLayout() {
     { key: '/stats-guides', icon: <BarChartOutlined />, label: '数据与导出' },
     { key: '/feedbacks', icon: <CommentOutlined />, label: '问题反馈' },
     { key: '/audit-logs', icon: <FileSearchOutlined />, label: '操作留痕' },
+    { key: '/settings', icon: <SettingOutlined />, label: '系统配置' },
   ];
 
   const logout = () => {
