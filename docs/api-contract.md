@@ -24,8 +24,7 @@
 - `PATCH /guides/:id` `{displayName?, phone?, scenicAreas?, operatorName?, note?}` → 详情（note 追加合作记录）
 - `POST /guides/:id/status` `{to: active|paused|terminated, reason, allowWithdrawal?}` → 详情（状态流转：active↔paused、→terminated 终态）
 - `POST /guides/:id/reset-password` → `{username, initialPassword}`
-- `PATCH /guides/:id/account` `{platformUserId}` → 绑定听着游用户内部编号（识别自购）
-- `DELETE /guides/:id/wechat` — 客服解绑收款微信（申诉/被盗号处理路径，留痕）
+- `PATCH /guides/:id/account` `{platformUserId}` → 关联用户编号（工作台数据源）
 - `GET /guides/:id/qrcode.png` → 专属码 PNG 图片
 - `GET /guides/:id/stats?range=today|last7|total|custom&from=&to=` → 单导游统计
 
@@ -35,10 +34,15 @@
   - `visitorId`：返回该访客**注册前全部扫码记录**（scanEvents：时间/导游码/导游）及其已建立的绑定——争议处理时核"这个访客扫过谁的码"
 
 ### 收益规则
-- `GET /rules` → 版本列表（含 `guide_id`/`guide_no`/`guide_name` 适用范围、`attribute_days` 锁客期字段）
-- `POST /rules` `{rateBps, waitingDays, attributeDays?, scope[], channels?, note?, effectiveFrom?, guideId?}` → 新版本（仅对生效后的新订单生效）
-  - `guideId` 不传 = **全局默认规则**；指定导游 = **专属规则**。计佣时先查该导游专属规则（生效时间 ≤ 支付时间的最新版），无专属再用全局默认。导游端规则页同样按本人规则解析。
-  - `attributeDays` = **计佣锁客期（天）**：游客绑定后 N 天内（含）的订单（首购+复购）计佣，期满后该游客新订单不计佣（订单仍归属可查，原因显示"归属已过期"）；不传 = 永久计佣。**专属规则未填锁客期时继承全局默认值**。
+- `GET /rules` → 版本列表（含 `status` active/inactive、`level1_bps`/`level2_bps`）
+- `POST /rules` `{level1Bps, level2Bps, waitingDays, scope[], note?, effectiveFrom?, status?}` → 新版本
+  - `status`：`active` 生效 / `inactive` 停用（默认 active）。**多规则并行生效**：按订单商品类型匹配 scope，同范围取 effective_from 最新
+- `PATCH /rules/:id` → 编辑（比例/等待期/范围/说明/生效时间/状态）
+- `DELETE /rules/:id` → 删除（某范围的最后一条生效规则不可删）
+
+### 全局设置（系统配置）
+- `GET /settings` → `{ lockInDays, lock_in_days, ... }`
+- `PUT /settings/lock-in-days` `{ value: "90" | "permanent" }` → 全局锁客期（独立于规则版本，全局统一）
 
 ### 订单与售后
 - `GET /orders?guideId=&from=&to=&status=` — status: all/pending_settle/settled/frozen/revoked/pending_deduct/unattributed/refunded
@@ -63,6 +67,10 @@
 - `GET /export/orders.csv?guideId=&range=&from=&to=` [财务]
 - `GET /export/commissions.csv?guideId=` [财务]
 
+### 用户分佣查询
+- `GET /users` → 全部用户列表
+- `GET /users/:userId` → `{user, stats, chain, invitees, commissions}`
+
 ### 反馈与审计
 - `GET /feedbacks` | `PATCH /feedbacks/:id` `{reply?, resolve?}`
 - `GET /audit-logs` → 操作留痕
@@ -73,8 +81,6 @@
 - `POST /auth/login` `{username, password}` → `{token, mustChangePassword, guideNo, displayName}`
 - `POST /auth/change-password` `{oldPassword, newPassword}`
 - `GET /me` → `{guideNo, displayName, status, operatorName}`
-- `GET /me/wechat` → `{bound, wxName?, wxOpenidMasked?, boundAt?}` — 收款微信状态
-- `POST /me/wechat` `{name, code?}` → 绑定收款微信（实名姓名 + 授权码）。已绑定一律拒绝（变更走客服解绑）；正式模式 `WECHAT_AUTH_MODE=wechat` 时 code 换 openId，mock 模式生成模拟 openId
 - `GET /me/wallet` → `{balances{pendingSettleFen,sharingFen,sharedFen,frozenFen,pendingDeductFen}, todayValidDeals, totalValidDeals}`
 - `GET /me/stats?range=today|last7|total`
 - `GET /me/card` → `{code, url, guideNo, displayName}` | `GET /me/card/qrcode.png`
@@ -101,7 +107,8 @@
 | 域 | 枚举 |
 |---|---|
 | 导游合作状态 | `active` 开通 / `paused` 暂停新增推广 / `terminated` 终止（终态） |
-| 佣金状态 | `pending_settle` 待结算 / `sharing` 分账中 / `shared` 已分账 / `share_failed` 分账失败 / `frozen` 冻结 / `revoked` 已撤销 / `pending_deduct` 待抵扣 |
+| 佣金状态 | `pending_settle` / `sharing` / `shared` / `share_failed` / `frozen` / `revoked` / `pending_deduct`（同前）；**一单最多两条**（-L1/-L2） |
+| 规则状态 | `active` 生效 / `inactive` 停用 |
 | 佣金流水类型 | `created` / `share_requested` 发起分账 / `share_succeeded` / `share_failed` / `share_retry` / `frozen` / `unfrozen` / `revoked` / `return_requested` 发起回退 / `return_succeeded` / `return_failed` / `deducted` |
 | 售后状态 | `processing` 处理中 / `completed` 已完成 / `cancelled` 已取消 |
 | 商品类型 | `base` 单景区导览 / `membership` 全国会员 / `theme` 主题讲解 |
