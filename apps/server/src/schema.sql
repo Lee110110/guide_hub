@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS rule_versions (
   level2_bps INTEGER NOT NULL,                    -- 二级（邀请人的邀请人）比例，300 = 3%；邀请人无上级时并入一级拿满
   waiting_days INTEGER NOT NULL DEFAULT 7,        -- 结算等待期（天）
   attribute_days INTEGER,                        -- 【已废弃】锁客期迁移到 global_settings.lock_in_days；此列仅兼容旧数据
+  status TEXT NOT NULL DEFAULT 'active',          -- active 生效 | inactive 停用（新建时可选；停用后不参与规则解析）
   scope TEXT NOT NULL DEFAULT '["base","membership"]',
   channels TEXT NOT NULL DEFAULT '[]',
   note TEXT NOT NULL DEFAULT '',

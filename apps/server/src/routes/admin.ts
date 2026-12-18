@@ -273,25 +273,25 @@ export function adminRouter(db: DB): express.Router {
     level1Bps: z.number().int().min(0).max(10000),
     level2Bps: z.number().int().min(0).max(10000),
     waitingDays: z.number().int().min(0).max(90),
-    attributeDays: z.number().int().min(1).max(3650).optional(), // 计佣锁客期（天）：不传 = 永久计佣
     scope: z.array(z.enum(['base', 'membership', 'theme'])).min(1),
     channels: z.array(z.string()).optional(),
     note: z.string().optional(),
     effectiveFrom: z.number().int().optional(),
+    status: z.enum(['active', 'inactive']).optional(), // active 生效 | inactive 停用
   });
   r.post('/rules', (req, res) => {
     const parsed = ruleSchema.safeParse(req.body ?? {});
     if (!parsed.success) return fail(res, 400, 40001, '参数错误');
     const info = db
       .prepare(
-        `INSERT INTO rule_versions (level1_bps, level2_bps, waiting_days, attribute_days, scope, channels, note, effective_from, created_by, created_at)
+        `INSERT INTO rule_versions (level1_bps, level2_bps, waiting_days, status, scope, channels, note, effective_from, created_by, created_at)
          VALUES (?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         parsed.data.level1Bps,
         parsed.data.level2Bps,
         parsed.data.waitingDays,
-        parsed.data.attributeDays ?? null,
+        parsed.data.status ?? 'active',
         JSON.stringify(parsed.data.scope),
         JSON.stringify(parsed.data.channels ?? []),
         parsed.data.note ?? '',
@@ -315,6 +315,7 @@ export function adminRouter(db: DB): express.Router {
       ['level1_bps', b.level1Bps],
       ['level2_bps', b.level2Bps],
       ['waiting_days', b.waitingDays],
+      ['status', b.status],
       ['scope', b.scope !== undefined ? JSON.stringify(b.scope) : undefined],
       ['note', b.note],
       ['effective_from', b.effectiveFrom],
@@ -332,6 +333,23 @@ export function adminRouter(db: DB): express.Router {
     }
     logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.update', String(id), b);
     ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id));
+  });
+
+  // 删除规则版本（仅允许删除未被佣金引用的版本）
+  r.delete('/rules/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
+    if (!existing) return fail(res, 404, 40401, '规则版本不存在');
+    // 检查是否有佣金引用此规则
+    const used = (
+      db.prepare('SELECT COUNT(*) AS n FROM commissions WHERE order_no IN (SELECT order_no FROM order_snapshots WHERE rule_version_id = ?)').get(id) as any
+    ).n;
+    if (used > 0) {
+      return fail(res, 400, 40002, `该规则已被 ${used} 笔佣金引用，不可删除（历史账不可覆盖）。可将状态改为「停用」使其不再对新订单生效。`);
+    }
+    db.prepare('DELETE FROM rule_versions WHERE id = ?').run(id);
+    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.delete', String(id), {});
+    ok(res, { deleted: true });
   });
 
   // ---------- 订单与售后 ----------

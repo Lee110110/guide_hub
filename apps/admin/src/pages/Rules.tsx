@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Table, Button, Modal, Form, InputNumber, Select, Input, App as AntApp, Alert, Tag, Popconfirm } from 'antd';
+import { Table, Button, Modal, Form, InputNumber, Select, Input, App as AntApp, Alert, Tag, Popconfirm, Switch } from 'antd';
 import { api, ts2str } from '../api';
 
 export default function RulesPage() {
   const [rows, setRows] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false); // 提交防重复
-  const [editingId, setEditingId] = useState<number | null>(null); // null = 新建
+  const [loading, setLoading] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const { modal, message } = AntApp.useApp();
 
@@ -15,9 +15,8 @@ export default function RulesPage() {
     load();
   }, []);
 
-  /** 提交（新建/编辑共用；loading 防连点重复提交） */
   const submit = async () => {
-    if (loading) return; // 防重复
+    if (loading) return;
     setLoading(true);
     try {
       const v = await form.validateFields();
@@ -27,8 +26,8 @@ export default function RulesPage() {
         waitingDays: v.waitingDays,
         scope: v.scope,
         note: v.note,
+        status: v.status ? 'active' : 'inactive',
       };
-      // 先关弹窗、重置表单——让用户立即看到列表刷新
       setOpen(false);
       form.resetFields();
       setEditingId(null);
@@ -41,7 +40,6 @@ export default function RulesPage() {
       }
       await load();
     } catch (e: any) {
-      // 失败时恢复弹窗让用户修正
       setOpen(true);
       message.error(e.message);
     } finally {
@@ -49,15 +47,13 @@ export default function RulesPage() {
     }
   };
 
-  /** 打开新建弹窗 */
   const openCreate = () => {
     setEditingId(null);
     form.resetFields();
-    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, waitingDays: 7, scope: ['base', 'membership'] });
+    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, waitingDays: 7, scope: ['base', 'membership'], status: true });
     setOpen(true);
   };
 
-  /** 打开编辑弹窗（回填当前值） */
   const openEdit = (r: any) => {
     setEditingId(r.id);
     form.setFieldsValue({
@@ -66,22 +62,36 @@ export default function RulesPage() {
       waitingDays: r.waiting_days,
       scope: JSON.parse(r.scope || '[]'),
       note: r.note,
+      status: r.status === 'active',
     });
     setOpen(true);
   };
 
-  /** 使规则生效/失效（调整 effective_from） */
-  const toggleEffective = async (r: any) => {
-    const nowEffective = r.effective_from <= Date.now();
-    const newFrom = nowEffective
-      ? Date.now() + 365 * 86400000 // 失效：生效时间推到一年后
-      : Date.now() - 1000;          // 生效：生效时间推到当前
-    await api('PATCH', `/api/admin/rules/${r.id}`, { effectiveFrom: newFrom });
-    message.success(newFrom > Date.now() ? '已失效（不再对新订单生效）' : '已生效');
-    load();
+  const toggleStatus = async (r: any) => {
+    const newStatus = r.status === 'active' ? 'inactive' : 'active';
+    try {
+      await api('PATCH', `/api/admin/rules/${r.id}`, { status: newStatus });
+      message.success(newStatus === 'active' ? '已启用' : '已停用（不再对新订单生效）');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    }
   };
 
-  const currentRuleId = rows.length > 0 ? rows.find((r: any) => r.effective_from <= Date.now())?.id : null;
+  const deleteRule = async (r: any) => {
+    try {
+      await api('DELETE', `/api/admin/rules/${r.id}`);
+      message.success('已删除');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    }
+  };
+
+  // 当前生效的规则 ID（status=active 且 effective_from <= now，取最新）
+  const currentRuleId = rows
+    .filter((r: any) => r.status === 'active' && r.effective_from <= Date.now())
+    .sort((a: any, b: any) => b.effective_from - a.effective_from)?.[0]?.id;
 
   return (
     <div>
@@ -89,7 +99,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="分佣规则带版本与生效时间：修改只作用于约定的新订单，历史订单按下单时的规则版本计佣。一级 + 二级 = 分账总比例（上限 10%）。锁客期在「系统配置」页独立设置。"
+        message="分佣规则带版本与生效时间：修改只作用于约定的新订单，历史订单按下单时的规则版本计佣。一级 + 二级 = 分账总比例（上限 10%）。锁客期在「系统配置」页独立设置。已被佣金引用的版本不可删除（可停用）。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
         新建规则版本
@@ -100,34 +110,47 @@ export default function RulesPage() {
         dataSource={rows}
         pagination={false}
         columns={[
-          { title: '版本', dataIndex: 'id', width: 60 },
+          { title: '版本', dataIndex: 'id', width: 55 },
           {
-            title: '',
-            width: 70,
-            render: (_: any, r: any) =>
-              r.id === currentRuleId ? <Tag color="green">生效中</Tag> : r.effective_from <= Date.now() ? <Tag>已生效</Tag> : <Tag color="orange">待生效</Tag>,
+            title: '状态',
+            width: 80,
+            render: (_: any, r: any) => {
+              if (r.id === currentRuleId) return <Tag color="green">生效中</Tag>;
+              if (r.status === 'inactive') return <Tag color="default">已停用</Tag>;
+              if (r.effective_from > Date.now()) return <Tag color="orange">待生效</Tag>;
+              return <Tag>已生效</Tag>;
+            },
           },
-          { title: '一级', render: (_: any, r: any) => `${(r.level1_bps / 100).toFixed(0)}%` },
-          { title: '二级', render: (_: any, r: any) => `${(r.level2_bps / 100).toFixed(0)}%` },
-          { title: '等待期（天）', dataIndex: 'waiting_days', width: 90 },
+          { title: '一级', render: (_: any, r: any) => `${(r.level1_bps / 100).toFixed(0)}%`, width: 55 },
+          { title: '二级', render: (_: any, r: any) => `${(r.level2_bps / 100).toFixed(0)}%`, width: 55 },
+          { title: '等待期', render: (_: any, r: any) => `${r.waiting_days} 天`, width: 65 },
           { title: '计佣范围', render: (_: any, r: any) => JSON.parse(r.scope || '[]').join('、') },
-          { title: '生效时间', render: (_: any, r: any) => ts2str(r.effective_from), width: 160 },
+          { title: '生效时间', render: (_: any, r: any) => ts2str(r.effective_from), width: 150 },
           { title: '说明', dataIndex: 'note', ellipsis: true },
-          { title: '创建人', dataIndex: 'created_by', width: 80 },
+          { title: '创建人', dataIndex: 'created_by', width: 70 },
           {
             title: '操作',
-            width: 140,
+            width: 200,
             render: (_: any, r: any) => (
               <>
                 <Button size="small" onClick={() => openEdit(r)} style={{ marginRight: 4 }}>
                   编辑
                 </Button>
-                <Popconfirm
-                  title={r.effective_from <= Date.now() ? '使此规则失效？' : '使此规则生效？'}
-                  onConfirm={() => toggleEffective(r)}
+                <Button
+                  size="small"
+                  type={r.status === 'active' ? 'dashed' : 'link'}
+                  onClick={() => toggleStatus(r)}
+                  style={{ marginRight: 4 }}
                 >
-                  <Button size="small" type={r.effective_from <= Date.now() ? 'dashed' : 'link'}>
-                    {r.effective_from <= Date.now() ? '失效' : '生效'}
+                  {r.status === 'active' ? '停用' : '启用'}
+                </Button>
+                <Popconfirm
+                  title="确认删除此规则版本？"
+                  description={r.id === currentRuleId ? '⚠ 当前生效中的规则，删除后系统将无可用规则！' : '仅未被佣金引用的版本可删除。'}
+                  onConfirm={() => deleteRule(r)}
+                >
+                  <Button size="small" danger>
+                    删除
                   </Button>
                 </Popconfirm>
               </>
@@ -164,6 +187,11 @@ export default function RulesPage() {
               { label: '全国会员 membership', value: 'membership' },
               { label: '主题讲解 theme', value: 'theme' },
             ]} />
+          </Form.Item>
+          <Form.Item name="status" label="是否生效" valuePropName="checked" initialValue={true}
+            extra="启用 = 参与规则解析（对新订单生效）；停用 = 仅保留历史记录，不影响新订单"
+          >
+            <Switch checkedChildren="生效" unCheckedChildren="停用" />
           </Form.Item>
           <Form.Item name="note" label="说明">
             <Input placeholder="如：调整 2027 年分佣比例" />

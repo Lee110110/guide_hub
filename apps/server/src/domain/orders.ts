@@ -27,7 +27,9 @@ export interface OrderPaidInput {
 
 export function ruleAt(db: DB, ts: number): any | undefined {
   return db
-    .prepare('SELECT * FROM rule_versions WHERE effective_from <= ? ORDER BY effective_from DESC, id DESC LIMIT 1')
+    .prepare(
+      "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? ORDER BY effective_from DESC, id DESC LIMIT 1"
+    )
     .get(ts);
 }
 
