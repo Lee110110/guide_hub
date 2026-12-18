@@ -89,9 +89,17 @@ export default function RulesPage() {
   };
 
   // 当前生效的规则 ID（status=active 且 effective_from <= now，取最新）
-  const currentRuleId = rows
-    .filter((r: any) => r.status === 'active' && r.effective_from <= Date.now())
-    .sort((a: any, b: any) => b.effective_from - a.effective_from)?.[0]?.id;
+  // 多条规则并行生效：按计佣范围分组，检测是否有同类型重叠
+  const activeRules = rows.filter((r: any) => r.status === 'active' && r.effective_from <= Date.now());
+  const scopeOverlap = (ruleA: any, ruleB: any) => {
+    const a = JSON.parse(ruleA.scope || '[]');
+    const b = JSON.parse(ruleB.scope || '[]');
+    return a.some((s: string) => b.includes(s));
+  };
+  // 对每条 active 规则，检查是否有更新的同范围规则覆盖它
+  const isOverridden = (r: any) => {
+    return activeRules.some((o: any) => o.id !== r.id && o.effective_from > r.effective_from && scopeOverlap(r, o));
+  };
 
   return (
     <div>
@@ -99,7 +107,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="分佣规则带版本与生效时间：修改只作用于约定的新订单，历史订单按下单时的规则版本计佣。一级 + 二级 = 分账总比例（上限 10%）。锁客期在「系统配置」页独立设置。已被佣金引用的版本不可删除（可停用）。"
+        message="多条规则可并行生效：不同计佣范围（商品类型）各自匹配对应规则；同一范围有多条时取最新。一级 + 二级 = 分账总比例（上限 10%）。锁客期在「系统配置」页独立设置。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
         新建规则版本
@@ -115,16 +123,22 @@ export default function RulesPage() {
             title: '状态',
             width: 80,
             render: (_: any, r: any) => {
-              if (r.id === currentRuleId) return <Tag color="green">生效中</Tag>;
               if (r.status === 'inactive') return <Tag color="default">已停用</Tag>;
               if (r.effective_from > Date.now()) return <Tag color="orange">待生效</Tag>;
-              return <Tag>已生效</Tag>;
+              return <Tag color="green">生效</Tag>;
             },
           },
           { title: '一级', render: (_: any, r: any) => `${(r.level1_bps / 100).toFixed(0)}%`, width: 55 },
           { title: '二级', render: (_: any, r: any) => `${(r.level2_bps / 100).toFixed(0)}%`, width: 55 },
           { title: '等待期', render: (_: any, r: any) => `${r.waiting_days} 天`, width: 65 },
-          { title: '计佣范围', render: (_: any, r: any) => JSON.parse(r.scope || '[]').join('、') },
+          { title: '计佣范围', render: (_: any, r: any) => (
+            <>
+              {JSON.parse(r.scope || '[]').join('、')}
+              {r.status === 'active' && r.effective_from <= Date.now() && isOverridden(r) && (
+                <Tag color="orange" style={{ marginLeft: 4, fontSize: 11 }}>被更新规则覆盖</Tag>
+              )}
+            </>
+          ) },
           { title: '生效时间', render: (_: any, r: any) => ts2str(r.effective_from), width: 150 },
           { title: '说明', dataIndex: 'note', ellipsis: true },
           { title: '创建人', dataIndex: 'created_by', width: 70 },
@@ -146,7 +160,7 @@ export default function RulesPage() {
                 </Button>
                 <Popconfirm
                   title="确认删除此规则版本？"
-                  description={r.id === currentRuleId ? '⚠ 当前生效中的规则，删除后系统将无可用规则！' : '仅未被佣金引用的版本可删除。'}
+                  description="确认删除？（该范围最后一条生效规则会被系统拒绝）"
                   onConfirm={() => deleteRule(r)}
                 >
                   <Button size="small" danger>

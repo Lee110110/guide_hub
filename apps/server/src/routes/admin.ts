@@ -339,15 +339,19 @@ export function adminRouter(db: DB): express.Router {
     const id = Number(req.params.id);
     const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
     if (!existing) return fail(res, 404, 40401, '规则版本不存在');
-    // 如果删除的是当前唯一生效中的规则，阻止
+    // 保护：不允许删除所有生效中的规则（至少保留一条，否则系统无可用规则）
     if (existing.status === 'active' && existing.effective_from <= Date.now()) {
-      const activeCount = (
-        db
-          .prepare("SELECT COUNT(*) AS n FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND id != ?")
-          .get(Date.now(), id) as any
-      ).n;
-      if (activeCount === 0) {
-        return fail(res, 400, 40002, '不能删除唯一生效中的规则（删除后系统将无可用规则）。请先新建或启用其他规则。');
+      const others = db
+        .prepare("SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND id != ?")
+        .all(Date.now(), id) as any[];
+      // 检查删除后是否还有规则覆盖该范围
+      const thisScope = JSON.parse(existing.scope || '[]') as string[];
+      const hasReplacement = others.some((o) => {
+        const oScope = JSON.parse(o.scope || '[]') as string[];
+        return thisScope.some((s) => oScope.includes(s));
+      });
+      if (!hasReplacement) {
+        return fail(res, 400, 40002, `不能删除：这是「${thisScope.join('、')}」唯一生效中的规则。请先新建同范围规则或启用其他规则。`);
       }
     }
     db.prepare('DELETE FROM rule_versions WHERE id = ?').run(id);

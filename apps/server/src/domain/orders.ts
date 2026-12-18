@@ -25,7 +25,26 @@ export interface OrderPaidInput {
   channelSettled?: boolean;
 }
 
-export function ruleAt(db: DB, ts: number): any | undefined {
+/**
+ * 规则解析（多条并行生效）：按订单商品类型匹配。
+ * 1. 优先找 scope 包含该商品类型的、最新生效的 active 规则
+ * 2. 找不到匹配的 → 返回 undefined（该商品类型无计佣规则）
+ */
+export function ruleAt(db: DB, ts: number, orderType?: string): any | undefined {
+  if (orderType) {
+    // 按 scope 匹配：scope 是 JSON 数组，用 LIKE 粗筛后代码精确过滤
+    const candidates = db
+      .prepare(
+        "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? ORDER BY effective_from DESC, id DESC"
+      )
+      .all(ts) as any[];
+    for (const r of candidates) {
+      const scope = JSON.parse(r.scope || '[]') as string[];
+      if (scope.includes(orderType)) return r;
+    }
+    return undefined;
+  }
+  // 未指定商品类型（导游端规则页等展示场景）→ 返回最新一条 active
   return db
     .prepare(
       "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? ORDER BY effective_from DESC, id DESC LIMIT 1"
@@ -47,7 +66,7 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
     return { snapshot: existing, commissions, reason: '重复上报，返回已有快照' };
   }
   const paidAt = input.paidAt ?? nowTs();
-  const rule = ruleAt(db, paidAt);
+  const rule = ruleAt(db, paidAt, input.orderType);
   const chain = getChain(db, input.userId);
   const binding = db.prepare('SELECT * FROM bindings WHERE user_id = ?').get(input.userId) as any;
 
