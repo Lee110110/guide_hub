@@ -46,6 +46,9 @@ function migrate(db: DB): void {
   if (!hasColumn('order_snapshots', 'transaction_id')) {
     db.exec('ALTER TABLE order_snapshots ADD COLUMN transaction_id TEXT');
   }
+  if (!hasColumn('rule_versions', 'audience')) {
+    db.exec("ALTER TABLE rule_versions ADD COLUMN audience TEXT NOT NULL DEFAULT 'default'");
+  }
 }
 
 export function tx<T>(db: DB, fn: () => T): T {

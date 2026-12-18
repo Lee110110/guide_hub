@@ -21,6 +21,7 @@ export default function RulesPage() {
     try {
       const v = await form.validateFields();
       const body = {
+        audience: v.audience ?? 'default',
         level1Bps: v.level1Percent * 100,
         level2Bps: v.level2Percent * 100,
         waitingDays: v.waitingDays,
@@ -50,13 +51,14 @@ export default function RulesPage() {
   const openCreate = () => {
     setEditingId(null);
     form.resetFields();
-    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, waitingDays: 7, scope: ['base', 'membership'], status: true });
+    form.setFieldsValue({ audience: 'default', level1Percent: 7, level2Percent: 3, waitingDays: 7, scope: ['base', 'membership'], status: true });
     setOpen(true);
   };
 
   const openEdit = (r: any) => {
     setEditingId(r.id);
     form.setFieldsValue({
+      audience: r.audience ?? 'default',
       level1Percent: r.level1_bps / 100,
       level2Percent: r.level2_bps / 100,
       waitingDays: r.waiting_days,
@@ -107,7 +109,7 @@ export default function RulesPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="多条规则可并行生效：不同计佣范围（商品类型）各自匹配对应规则；同一范围有多条时取最新。一级 + 二级 = 分账总比例（上限 10%）。锁客期在「系统配置」页独立设置。"
+        message="多规则并行生效：不同商品类型 + 不同人群（导游/全体）各自匹配规则；同一范围取最新。导游用户优先匹配「导游专属」规则，无则回退「全体用户」。锁客期在「系统配置」页。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
         新建规则版本
@@ -119,6 +121,12 @@ export default function RulesPage() {
         pagination={false}
         columns={[
           { title: '版本', dataIndex: 'id', width: 55 },
+          {
+            title: '人群',
+            width: 80,
+            render: (_: any, r: any) =>
+              r.audience === 'guide' ? <Tag color="purple">导游专属</Tag> : <Tag>全体用户</Tag>,
+          },
           {
             title: '状态',
             width: 80,
@@ -186,6 +194,14 @@ export default function RulesPage() {
         destroyOnClose
       >
         <Form form={form} layout="vertical">
+          <Form.Item name="audience" label="适用人群" initialValue="default"
+            extra="导游专属 = 仅关联了导游档案的用户匹配此规则；找不到匹配则回退全体用户规则"
+          >
+            <Select options={[
+              { label: '全体用户', value: 'default' },
+              { label: '导游专属', value: 'guide' },
+            ]} />
+          </Form.Item>
           <Form.Item name="level1Percent" label="一级分佣比例（%）（直接邀请人）" rules={[{ required: true }]}>
             <InputNumber min={0} max={50} style={{ width: '100%' }} />
           </Form.Item>

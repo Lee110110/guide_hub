@@ -47,7 +47,7 @@ function fullSeed(db: DB): void {
       scenicAreas: ['故宫', '天坛'],
       operatorName: '运营小王',
       username: '13800000001',
-      platformUserId: 'u-guide-zhangwei',
+      platformUserId: 'u-zhang',
       note: '2026-12 开通合作，默认规则',
     },
     'seed'

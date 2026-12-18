@@ -116,6 +116,7 @@ CREATE INDEX IF NOT EXISTS idx_reg_inviter_ts ON registration_events(inviter_use
 -- 收益规则（版本化：比例/范围/等待期；锁客期已独立到 global_settings）
 CREATE TABLE IF NOT EXISTS rule_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  audience TEXT NOT NULL DEFAULT 'default',       -- 适用人群：default 全体用户 | guide 导游（关联导游档案的用户）
   level1_bps INTEGER NOT NULL,                    -- 一级（直接邀请人）比例，700 = 7%
   level2_bps INTEGER NOT NULL,                    -- 二级（邀请人的邀请人）比例，300 = 3%；邀请人无上级时并入一级拿满
   waiting_days INTEGER NOT NULL DEFAULT 7,        -- 结算等待期（天）

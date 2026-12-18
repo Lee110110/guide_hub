@@ -26,30 +26,36 @@ export interface OrderPaidInput {
 }
 
 /**
- * 规则解析（多条并行生效）：按订单商品类型匹配。
- * 1. 优先找 scope 包含该商品类型的、最新生效的 active 规则
- * 2. 找不到匹配的 → 返回 undefined（该商品类型无计佣规则）
+ * 判断用户是否为导游（关联了导游档案的用户）
  */
-export function ruleAt(db: DB, ts: number, orderType?: string): any | undefined {
-  if (orderType) {
-    // 按 scope 匹配：scope 是 JSON 数组，用 LIKE 粗筛后代码精确过滤
+function isGuideUser(db: DB, userId: string): boolean {
+  const acc = db.prepare('SELECT 1 FROM guide_accounts WHERE platform_user_id = ?').get(userId);
+  return !!acc;
+}
+
+/**
+ * 规则解析（多条并行生效 + 人群分层）：按订单商品类型 + 受益用户人群匹配。
+ * 优先级：导游用户先找 audience='guide' 规则 → 找不到则回退 audience='default'。
+ * 每层内再按 scope 匹配商品类型，同 scope 取 effective_from 最新。
+ */
+export function ruleAt(db: DB, ts: number, orderType?: string, beneficiaryUserId?: string): any | undefined {
+  const isGuide = beneficiaryUserId ? isGuideUser(db, beneficiaryUserId) : false;
+  const audiences = isGuide ? ['guide', 'default'] : ['default'];
+
+  for (const audience of audiences) {
     const candidates = db
       .prepare(
-        "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? ORDER BY effective_from DESC, id DESC"
+        "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND audience = ? ORDER BY effective_from DESC, id DESC"
       )
-      .all(ts) as any[];
+      .all(ts, audience) as any[];
+
     for (const r of candidates) {
+      if (!orderType) return r; // 未指定商品类型（展示场景）→ 该人群最新一条
       const scope = JSON.parse(r.scope || '[]') as string[];
       if (scope.includes(orderType)) return r;
     }
-    return undefined;
   }
-  // 未指定商品类型（导游端规则页等展示场景）→ 返回最新一条 active
-  return db
-    .prepare(
-      "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? ORDER BY effective_from DESC, id DESC LIMIT 1"
-    )
-    .get(ts);
+  return undefined;
 }
 
 /** 支付成功（幂等，按订单号）→ 生成一/两条佣金 */
@@ -66,20 +72,23 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
     return { snapshot: existing, commissions, reason: '重复上报，返回已有快照' };
   }
   const paidAt = input.paidAt ?? nowTs();
-  const rule = ruleAt(db, paidAt, input.orderType);
   const chain = getChain(db, input.userId);
   const binding = db.prepare('SELECT * FROM bindings WHERE user_id = ?').get(input.userId) as any;
+
+  // 分别为 L1 / L2 受益人解析规则（各自判断是否导游 → 匹配对应人群规则）
+  const ruleL1 = chain.l1 ? ruleAt(db, paidAt, input.orderType, chain.l1.user_id) : undefined;
+  const ruleL2 = chain.l2 ? ruleAt(db, paidAt, input.orderType, chain.l2.user_id) : undefined;
 
   let noCommissionReason = '';
   if (!chain.l1) {
     noCommissionReason = '无邀请人（自然流量）';
-  } else if (!rule) {
+  } else if (!ruleL1) {
     noCommissionReason = '无生效收益规则';
   } else if (!withinAttributeWindow(binding, getLockInDays(db), paidAt)) {
     const lid = getLockInDays(db);
     noCommissionReason = `锁客期外订单（绑定后 ${lid ?? '不限'} 天）`;
   } else {
-    const scope = JSON.parse(rule.scope || '[]') as string[];
+    const scope = JSON.parse(ruleL1.scope || '[]') as string[];
     if (!scope.includes(input.orderType)) {
       noCommissionReason = `商品类型 ${input.orderType} 不在计佣范围`;
     }
@@ -106,9 +115,9 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
   );
 
   const commissions: CommissionRow[] = [];
-  if (!noCommissionReason && rule && chain.l1) {
-    // 一级：直接邀请人；无上级时按合并比例拿满
-    const l1Bps = chain.l2 ? rule.level1_bps : rule.level1_bps + rule.level2_bps;
+  if (!noCommissionReason && ruleL1 && chain.l1) {
+    // 一级：直接邀请人；无上级时按合并比例拿满（用 L1 受益人的规则）
+    const l1Bps = chain.l2 ? ruleL1.level1_bps : ruleL1.level1_bps + ruleL1.level2_bps;
     commissions.push(
       createCommission(db, {
         commissionNo: `${input.orderNo}-L1`,
@@ -117,12 +126,13 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
         beneficiaryUserId: chain.l1.user_id,
         baseFen: input.paidFen,
         levelBps: l1Bps,
-        waitingDays: rule.waiting_days,
+        waitingDays: ruleL1.waiting_days,
         paidAt,
       })
     );
-    // 二级：邀请人的邀请人
+    // 二级：邀请人的邀请人（用 L2 受益人自己的规则，找不到则用 L1 规则的二级比例兜底）
     if (chain.l2) {
+      const ruleForL2 = ruleL2 ?? ruleL1;
       commissions.push(
         createCommission(db, {
           commissionNo: `${input.orderNo}-L2`,
@@ -130,8 +140,8 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
           level: 2,
           beneficiaryUserId: chain.l2.user_id,
           baseFen: input.paidFen,
-          levelBps: rule.level2_bps,
-          waitingDays: rule.waiting_days,
+          levelBps: ruleForL2.level2_bps,
+          waitingDays: ruleForL2.waiting_days,
           paidAt,
         })
       );

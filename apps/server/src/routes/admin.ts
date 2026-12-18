@@ -270,6 +270,7 @@ export function adminRouter(db: DB): express.Router {
   });
 
   const ruleSchema = z.object({
+    audience: z.enum(['default', 'guide']).optional(), // default 全体用户 | guide 导游（关联导游档案的用户）
     level1Bps: z.number().int().min(0).max(10000),
     level2Bps: z.number().int().min(0).max(10000),
     waitingDays: z.number().int().min(0).max(90),
@@ -277,17 +278,18 @@ export function adminRouter(db: DB): express.Router {
     channels: z.array(z.string()).optional(),
     note: z.string().optional(),
     effectiveFrom: z.number().int().optional(),
-    status: z.enum(['active', 'inactive']).optional(), // active 生效 | inactive 停用
+    status: z.enum(['active', 'inactive']).optional(),
   });
   r.post('/rules', (req, res) => {
     const parsed = ruleSchema.safeParse(req.body ?? {});
     if (!parsed.success) return fail(res, 400, 40001, '参数错误');
     const info = db
       .prepare(
-        `INSERT INTO rule_versions (level1_bps, level2_bps, waiting_days, status, scope, channels, note, effective_from, created_by, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO rule_versions (audience, level1_bps, level2_bps, waiting_days, status, scope, channels, note, effective_from, created_by, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
+        parsed.data.audience ?? 'default',
         parsed.data.level1Bps,
         parsed.data.level2Bps,
         parsed.data.waitingDays,
@@ -312,6 +314,7 @@ export function adminRouter(db: DB): express.Router {
     const fields: string[] = [];
     const params: unknown[] = [];
     const setters: [string, unknown][] = [
+      ['audience', b.audience],
       ['level1_bps', b.level1Bps],
       ['level2_bps', b.level2Bps],
       ['waiting_days', b.waitingDays],
