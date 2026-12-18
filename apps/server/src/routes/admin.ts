@@ -327,25 +327,28 @@ export function adminRouter(db: DB): express.Router {
       }
     }
     if (fields.length) {
-      fields.push('updated_at = ?');
-      params.push(nowTs(), id);
+      params.push(id);
       db.prepare(`UPDATE rule_versions SET ${fields.join(', ')} WHERE id = ?`).run(...params);
     }
     logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.update', String(id), b);
     ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id));
   });
 
-  // 删除规则版本（仅允许删除未被佣金引用的版本）
+  // 删除规则版本（保护：不允许删除最后一条生效中的规则）
   r.delete('/rules/:id', (req, res) => {
     const id = Number(req.params.id);
     const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
     if (!existing) return fail(res, 404, 40401, '规则版本不存在');
-    // 检查是否有佣金引用此规则
-    const used = (
-      db.prepare('SELECT COUNT(*) AS n FROM commissions WHERE order_no IN (SELECT order_no FROM order_snapshots WHERE rule_version_id = ?)').get(id) as any
-    ).n;
-    if (used > 0) {
-      return fail(res, 400, 40002, `该规则已被 ${used} 笔佣金引用，不可删除（历史账不可覆盖）。可将状态改为「停用」使其不再对新订单生效。`);
+    // 如果删除的是当前唯一生效中的规则，阻止
+    if (existing.status === 'active' && existing.effective_from <= Date.now()) {
+      const activeCount = (
+        db
+          .prepare("SELECT COUNT(*) AS n FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND id != ?")
+          .get(Date.now(), id) as any
+      ).n;
+      if (activeCount === 0) {
+        return fail(res, 400, 40002, '不能删除唯一生效中的规则（删除后系统将无可用规则）。请先新建或启用其他规则。');
+      }
     }
     db.prepare('DELETE FROM rule_versions WHERE id = ?').run(id);
     logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.delete', String(id), {});
