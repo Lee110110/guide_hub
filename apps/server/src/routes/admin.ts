@@ -303,6 +303,37 @@ export function adminRouter(db: DB): express.Router {
     ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(Number(info.lastInsertRowid)));
   });
 
+  // 编辑规则版本（修改当前版本的未生效字段；已生效字段建议新建版本）
+  r.patch('/rules/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
+    if (!existing) return fail(res, 404, 40401, '规则版本不存在');
+    const b = req.body ?? {};
+    const fields: string[] = [];
+    const params: unknown[] = [];
+    const setters: [string, unknown][] = [
+      ['level1_bps', b.level1Bps],
+      ['level2_bps', b.level2Bps],
+      ['waiting_days', b.waitingDays],
+      ['scope', b.scope !== undefined ? JSON.stringify(b.scope) : undefined],
+      ['note', b.note],
+      ['effective_from', b.effectiveFrom],
+    ];
+    for (const [col, val] of setters) {
+      if (val !== undefined) {
+        fields.push(`${col} = ?`);
+        params.push(val);
+      }
+    }
+    if (fields.length) {
+      fields.push('updated_at = ?');
+      params.push(nowTs(), id);
+      db.prepare(`UPDATE rule_versions SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+    }
+    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.update', String(id), b);
+    ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id));
+  });
+
   // ---------- 订单与售后 ----------
   r.get('/orders', (req, res) => {
     ok(
