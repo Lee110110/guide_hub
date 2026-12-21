@@ -2,16 +2,23 @@ import { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, InputNumber, Select, Input, App as AntApp, Alert, Tag, Popconfirm } from 'antd';
 import { api } from '../api';
 
-// 规则管理：为角色分配一级/二级分佣比例、计佣范围、启停
+// 规则管理：费率实体（标题、一级/二级分佣比例、计佣范围、说明）——绑定给角色后生效
 export default function RulesPage() {
   const [rows, setRows] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
+  const [bindOpen, setBindOpen] = useState(false);
+  const [bindingRule, setBindingRule] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [editingName, setEditingName] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form] = Form.useForm();
+  const [bindForm] = Form.useForm();
   const { message } = AntApp.useApp();
 
-  const load = async () => setRows(await api('GET', '/api/admin/roles'));
+  const load = async () => {
+    setRows(await api('GET', '/api/admin/rules'));
+    setRoles(await api('GET', '/api/admin/roles'));
+  };
   useEffect(() => { load(); }, []);
 
   const submit = async () => {
@@ -20,14 +27,21 @@ export default function RulesPage() {
     try {
       const v = await form.validateFields();
       const body = {
+        title: v.title,
         level1Bps: Math.round(v.level1Percent * 100),
         level2Bps: Math.round(v.level2Percent * 100),
         scope: v.scope,
         description: v.description,
       };
       setOpen(false);
-      await api('PATCH', `/api/admin/roles/${editingName}`, body);
-      message.success(`角色「${editingName}」的规则已保存`);
+      if (editingId) {
+        await api('PATCH', `/api/admin/rules/${editingId}`, body);
+        message.success('规则已更新，绑定了该规则的角色新订单起生效');
+      } else {
+        await api('POST', '/api/admin/rules', body);
+        message.success(`规则「${v.title}」已创建，可在列表中绑定给角色`);
+      }
+      setEditingId(null);
       await load();
     } catch (e: any) {
       setOpen(true);
@@ -37,9 +51,17 @@ export default function RulesPage() {
     }
   };
 
+  const openCreate = () => {
+    setEditingId(null);
+    form.resetFields();
+    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, scope: ['base', 'membership'] });
+    setOpen(true);
+  };
+
   const openEdit = (r: any) => {
-    setEditingName(r.role_name);
+    setEditingId(r.id);
     form.setFieldsValue({
+      title: r.title,
       level1Percent: r.level1_bps / 100,
       level2Percent: r.level2_bps / 100,
       scope: JSON.parse(r.scope || '[]'),
@@ -51,8 +73,36 @@ export default function RulesPage() {
   const toggleStatus = async (r: any) => {
     const newStatus = r.status === 'active' ? 'inactive' : 'active';
     try {
-      await api('PATCH', `/api/admin/roles/${r.role_name}`, { status: newStatus });
-      message.success(newStatus === 'active' ? '规则已启用' : '规则已停用');
+      await api('PATCH', `/api/admin/rules/${r.id}`, { status: newStatus });
+      message.success(newStatus === 'active' ? '规则已启用' : '规则已停用（绑定角色不再计佣）');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    }
+  };
+
+  const deleteRule = async (r: any) => {
+    try {
+      await api('DELETE', `/api/admin/rules/${r.id}`);
+      message.success('已删除');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    }
+  };
+
+  const openBind = (r: any) => {
+    setBindingRule(r);
+    bindForm.setFieldsValue({ roleNames: (r.bound_roles || '').split(',').filter(Boolean) });
+    setBindOpen(true);
+  };
+
+  const bind = async () => {
+    const v = await bindForm.validateFields();
+    try {
+      await api('POST', `/api/admin/rules/${bindingRule.id}/bind`, { roleNames: v.roleNames ?? [] });
+      message.success('绑定已更新');
+      setBindOpen(false);
       load();
     } catch (e: any) {
       message.error(e.message);
@@ -63,47 +113,34 @@ export default function RulesPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="规则 = 角色的费率配置：一级比例（作为直接归属人）、二级比例（下线产生购买时）、计佣范围（商品类型）。角色在【角色管理】中创建；每条佣金按受益人角色的规则独立计算。比例变更后新订单生效，历史佣金不变。"
+        message="规则 = 费率配置（标题、一级/二级分佣比例、计佣范围）。规则本身不直接生效——绑定给【角色管理】中的角色后，该角色下的用户按此比例计佣；同一条规则可复用于多个角色。修改比例后新订单生效，历史佣金不变。"
       />
+      <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
+        新建规则
+      </Button>
       <Table
-        rowKey="role_name"
+        rowKey="id"
         size="small"
         dataSource={rows}
         pagination={false}
         columns={[
-          { title: '角色名', dataIndex: 'role_name', render: (v: string) => <Tag color="blue">{v}</Tag> },
-          { title: '层级', dataIndex: 'tier', width: 90, render: (t: string) => t === 'l1' ? <Tag color="purple">一级</Tag> : <Tag>二级</Tag> },
-          {
-            title: '一级分佣比例', width: 120,
-            render: (_: any, r: any) =>
-              r.level1_bps > 0 ? `${(r.level1_bps / 100).toFixed(2)}%` : <Tag color="red">未分配</Tag>,
-          },
-          {
-            title: '二级分佣比例', width: 120,
-            render: (_: any, r: any) =>
-              r.level2_bps > 0 ? `${(r.level2_bps / 100).toFixed(2)}%` : <Tag color="red">未分配</Tag>,
-          },
+          { title: '标题', dataIndex: 'title', render: (v: string) => <Tag color="geekblue">{v}</Tag> },
+          { title: '一级分佣比例', width: 120, render: (_: any, r: any) => `${(r.level1_bps / 100).toFixed(2)}%` },
+          { title: '二级分佣比例', width: 120, render: (_: any, r: any) => `${(r.level2_bps / 100).toFixed(2)}%` },
           { title: '计佣范围', width: 180, render: (_: any, r: any) => JSON.parse(r.scope || '[]').join('、') || <Tag color="red">空</Tag> },
+          { title: '绑定的角色', width: 160, render: (_: any, r: any) => (r.bound_roles ? <Tag>{r.bound_roles}</Tag> : <Tag color="orange">未绑定</Tag>) },
           { title: '说明', dataIndex: 'description', ellipsis: true },
+          { title: '状态', dataIndex: 'status', width: 80, render: (s: string) => s === 'active' ? <Tag color="green">启用</Tag> : <Tag>停用</Tag> },
           {
-            title: '状态', dataIndex: 'status', width: 80,
-            render: (s: string) => s === 'active' ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
-          },
-          {
-            title: '操作', width: 180,
+            title: '操作', width: 250,
             render: (_: any, r: any) => (
               <>
-                <Button size="small" type="primary" onClick={() => openEdit(r)} style={{ marginRight: 4 }}>分配比例</Button>
+                <Button size="small" type="primary" onClick={() => openBind(r)} style={{ marginRight: 4 }}>绑定角色</Button>
+                <Button size="small" onClick={() => openEdit(r)} style={{ marginRight: 4 }}>编辑</Button>
                 <Button size="small" onClick={() => toggleStatus(r)} style={{ marginRight: 4 }}>
                   {r.status === 'active' ? '停用' : '启用'}
                 </Button>
-                <Popconfirm title="确认删除该角色及其规则？" onConfirm={async () => {
-                  try {
-                    await api('DELETE', `/api/admin/roles/${r.role_name}`);
-                    message.success('已删除');
-                    load();
-                  } catch (e: any) { message.error(e.message); }
-                }}>
+                <Popconfirm title="确认删除该规则？" onConfirm={() => deleteRule(r)}>
                   <Button size="small" danger>删除</Button>
                 </Popconfirm>
               </>
@@ -113,18 +150,21 @@ export default function RulesPage() {
       />
 
       <Modal
-        title={`分配规则：角色「${editingName ?? ''}」`}
+        title={editingId ? `编辑规则「${form.getFieldValue('title') ?? ''}」` : '新建规则'}
         open={open}
-        onCancel={() => setOpen(false)}
+        onCancel={() => { setOpen(false); setEditingId(null); }}
         onOk={submit}
         confirmLoading={loading}
         okButtonProps={{ disabled: loading }}
         destroyOnClose
       >
         <Form form={form} layout="vertical">
+          <Form.Item name="title" label="规则标题" rules={[{ required: true }]}>
+            <Input placeholder="如：金牌比例、双11促销" />
+          </Form.Item>
           <Form.Item
             name="level1Percent"
-            label="一级分佣比例（%）——该角色用户作为直接归属人（买家扫其物料码）时"
+            label="一级分佣比例（%）——用户作为直接归属人（买家扫其物料码）时"
             rules={[{ required: true }, { type: 'number', min: 0, max: 50 }]}
           >
             <InputNumber min={0} max={50} style={{ width: '100%' }} placeholder="如 10" />
@@ -144,7 +184,25 @@ export default function RulesPage() {
             ]} />
           </Form.Item>
           <Form.Item name="description" label="说明">
-            <Input placeholder="如：金牌导游专属比例" />
+            <Input placeholder="如：金牌身份专属费率" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`绑定角色：规则「${bindingRule?.title ?? ''}」`}
+        open={bindOpen}
+        onCancel={() => setBindOpen(false)}
+        onOk={bind}
+        destroyOnClose
+      >
+        <Form form={bindForm} layout="vertical">
+          <Form.Item name="roleNames" label="选择绑定该规则的角色（可多选；不在列表中的角色将解绑）">
+            <Select
+              mode="multiple"
+              placeholder="选择角色"
+              options={roles.map((r: any) => ({ value: r.role_name, label: r.role_name }))}
+            />
           </Form.Item>
         </Form>
       </Modal>

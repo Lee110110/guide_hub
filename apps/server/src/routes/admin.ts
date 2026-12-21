@@ -24,7 +24,7 @@ import {
 } from '../domain/commissions.js';
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
-import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole } from '../domain/distributors.js';
+import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole, listRoles, listRules, getRule, createRule, updateRule, deleteRule, bindRule } from '../domain/distributors.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -195,111 +195,6 @@ export function adminRouter(db: DB): express.Router {
         orderNo,
       })
     );
-  });
-
-  // ---------- 收益规则 ----------
-  r.get('/rules', (req, res) => {
-    ok(
-      res,
-      db
-        .prepare(
-          `SELECT * FROM rule_versions ORDER BY effective_from DESC`
-        )
-        .all()
-    );
-  });
-
-  const ruleSchema = z.object({
-    audience: z.enum(['default', 'guide']).optional(), // default 全体用户 | guide 导游（关联导游档案的用户）
-    level1Bps: z.number().int().min(0).max(10000),
-    level2Bps: z.number().int().min(0).max(10000),
-    waitingDays: z.number().int().min(0).max(90),
-    scope: z.array(z.enum(['base', 'membership', 'theme'])).min(1),
-    channels: z.array(z.string()).optional(),
-    note: z.string().optional(),
-    effectiveFrom: z.number().int().optional(),
-    status: z.enum(['active', 'inactive']).optional(),
-  });
-  r.post('/rules', (req, res) => {
-    const parsed = ruleSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
-    const info = db
-      .prepare(
-        `INSERT INTO rule_versions (audience, level1_bps, level2_bps, waiting_days, status, scope, channels, note, effective_from, created_by, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(
-        parsed.data.audience ?? 'default',
-        parsed.data.level1Bps,
-        parsed.data.level2Bps,
-        parsed.data.waitingDays,
-        parsed.data.status ?? 'active',
-        JSON.stringify(parsed.data.scope),
-        JSON.stringify(parsed.data.channels ?? []),
-        parsed.data.note ?? '',
-        parsed.data.effectiveFrom ?? nowTs(),
-        req.adminAuth!.username,
-        nowTs()
-      );
-    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.create', String(info.lastInsertRowid), parsed.data);
-    ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(Number(info.lastInsertRowid)));
-  });
-
-  // 编辑规则版本（修改当前版本的未生效字段；已生效字段建议新建版本）
-  r.patch('/rules/:id', (req, res) => {
-    const id = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
-    if (!existing) return fail(res, 404, 40401, '规则版本不存在');
-    const b = req.body ?? {};
-    const fields: string[] = [];
-    const params: unknown[] = [];
-    const setters: [string, unknown][] = [
-      ['audience', b.audience],
-      ['level1_bps', b.level1Bps],
-      ['level2_bps', b.level2Bps],
-      ['waiting_days', b.waitingDays],
-      ['status', b.status],
-      ['scope', b.scope !== undefined ? JSON.stringify(b.scope) : undefined],
-      ['note', b.note],
-      ['effective_from', b.effectiveFrom],
-    ];
-    for (const [col, val] of setters) {
-      if (val !== undefined) {
-        fields.push(`${col} = ?`);
-        params.push(val);
-      }
-    }
-    if (fields.length) {
-      params.push(id);
-      db.prepare(`UPDATE rule_versions SET ${fields.join(', ')} WHERE id = ?`).run(...params);
-    }
-    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.update', String(id), b);
-    ok(res, db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id));
-  });
-
-  // 删除规则版本（保护：不允许删除最后一条生效中的规则）
-  r.delete('/rules/:id', (req, res) => {
-    const id = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM rule_versions WHERE id = ?').get(id) as any;
-    if (!existing) return fail(res, 404, 40401, '规则版本不存在');
-    // 保护：不允许删除所有生效中的规则（至少保留一条，否则系统无可用规则）
-    if (existing.status === 'active' && existing.effective_from <= Date.now()) {
-      const others = db
-        .prepare("SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND id != ?")
-        .all(Date.now(), id) as any[];
-      // 检查删除后是否还有规则覆盖该范围
-      const thisScope = JSON.parse(existing.scope || '[]') as string[];
-      const hasReplacement = others.some((o) => {
-        const oScope = JSON.parse(o.scope || '[]') as string[];
-        return thisScope.some((s) => oScope.includes(s));
-      });
-      if (!hasReplacement) {
-        return fail(res, 400, 40002, `不能删除：这是「${thisScope.join('、')}」唯一生效中的规则。请先新建同范围规则或启用其他规则。`);
-      }
-    }
-    db.prepare('DELETE FROM rule_versions WHERE id = ?').run(id);
-    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.delete', String(id), {});
-    ok(res, { deleted: true });
   });
 
   // ---------- 订单与售后 ----------
@@ -550,18 +445,18 @@ export function adminRouter(db: DB): express.Router {
     ok(res, { cleaned: cleanExpiredBindings(db) });
   });
 
-  // ---------- 角色 ----------
+  // ---------- 角色（身份实体：绑定规则） ----------
   r.get('/roles', (_req, res) => {
-    ok(res, db.prepare('SELECT * FROM distributor_roles ORDER BY tier, role_name').all());
+    ok(res, listRoles(db));
   });
 
   r.post('/roles', (req, res) => {
-    const { roleName, tier, level1Bps, level2Bps, scope, description } = req.body ?? {};
-    if (!roleName || !tier) {
-      return fail(res, 400, 40001, '参数错误（roleName 和 tier 必填，比例可创建后在规则管理中分配）');
-    }
+    const { roleName, description, ruleId } = req.body ?? {};
+    if (!roleName) return fail(res, 400, 40001, '参数错误（roleName 必填；比例通过绑定规则获得）');
     try {
-      ok(res, createRole(db, { roleName, tier, level1Bps, level2Bps, scope, description }));
+      const role = createRole(db, { roleName, description, ruleId });
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'role.create', roleName, { ruleId });
+      ok(res, role);
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
@@ -569,8 +464,10 @@ export function adminRouter(db: DB): express.Router {
 
   r.patch('/roles/:roleName', (req, res) => {
     try {
-      updateRole(db, String(req.params.roleName), req.body ?? {});
-      ok(res, db.prepare('SELECT * FROM distributor_roles WHERE role_name = ?').get(String(req.params.roleName)));
+      const roleName = String(req.params.roleName);
+      updateRole(db, roleName, req.body ?? {});
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'role.update', roleName, req.body ?? {});
+      ok(res, db.prepare('SELECT * FROM distributor_roles WHERE role_name = ?').get(roleName));
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
@@ -579,7 +476,62 @@ export function adminRouter(db: DB): express.Router {
   r.delete('/roles/:roleName', (req, res) => {
     try {
       deleteRole(db, String(req.params.roleName));
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'role.delete', String(req.params.roleName), {});
       ok(res, { deleted: true });
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // ---------- 规则（费率实体：标题 + L1/L2 比例 + 计佣范围） ----------
+  r.get('/rules', (_req, res) => {
+    ok(res, listRules(db));
+  });
+
+  r.post('/rules', (req, res) => {
+    const { title, level1Bps, level2Bps, scope, description } = req.body ?? {};
+    if (!title || level1Bps === undefined || level2Bps === undefined) {
+      return fail(res, 400, 40001, '参数错误（标题、一级比例、二级比例必填）');
+    }
+    try {
+      const rule = createRule(db, { title, level1Bps, level2Bps, scope, description });
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.create', String(rule.id), { title });
+      ok(res, rule);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  r.patch('/rules/:id', (req, res) => {
+    try {
+      updateRule(db, Number(req.params.id), req.body ?? {});
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.update', String(req.params.id), req.body ?? {});
+      ok(res, getRule(db, Number(req.params.id)));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  r.delete('/rules/:id', (req, res) => {
+    try {
+      deleteRule(db, Number(req.params.id));
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.delete', String(req.params.id), {});
+      ok(res, { deleted: true });
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // 规则绑定到角色（覆盖原绑定；多个角色可共用一条规则）
+  r.post('/rules/:id/bind', (req, res) => {
+    const roleNames = req.body?.roleNames;
+    if (!Array.isArray(roleNames) || !roleNames.length) {
+      return fail(res, 400, 40001, '参数错误（roleNames 数组必填）');
+    }
+    try {
+      const out = bindRule(db, Number(req.params.id), roleNames.map(String));
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.bind', String(req.params.id), { roleNames });
+      ok(res, out);
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }

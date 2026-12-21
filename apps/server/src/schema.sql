@@ -54,14 +54,24 @@ CREATE TABLE IF NOT EXISTS user_status_history (
   created_at INTEGER NOT NULL
 );
 
--- 分佣角色（自定义角色名 → L1/L2 比例）
-CREATE TABLE IF NOT EXISTS distributor_roles (
-  role_name TEXT PRIMARY KEY,                      -- 角色名（如 'l1_gold'、'l2_default'）
-  tier TEXT NOT NULL,                              -- 'l1' | 'l2'（标识该角色属于哪级）
-  level1_bps INTEGER NOT NULL,                    -- L1 比例（分佣用户作为直接归属人时的比例）
-  level2_bps INTEGER NOT NULL,                    -- L2 比例（分佣用户的下线产生购买时，该用户拿的比例）
+-- 分佣规则（费率实体：标题 + L1/L2 比例 + 计佣范围；可被多个角色绑定复用）
+CREATE TABLE IF NOT EXISTS commission_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL UNIQUE,                       -- 规则标题（如「金牌比例」「双11促销」）
+  level1_bps INTEGER NOT NULL,                     -- L1 比例（分佣用户作为直接归属人时的比例）
+  level2_bps INTEGER NOT NULL,                     -- L2 比例（分佣用户的下线产生购买时，该用户拿的比例）
   scope TEXT NOT NULL DEFAULT '["base","membership"]',
   description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- 分佣角色（身份实体：绑定一条规则；分配给用户）
+CREATE TABLE IF NOT EXISTS distributor_roles (
+  role_name TEXT PRIMARY KEY,                      -- 角色名（如 'l1_gold'、'l2_default'）
+  description TEXT NOT NULL DEFAULT '',
+  rule_id INTEGER REFERENCES commission_rules(id), -- 绑定的计佣规则（null = 未绑定，不计佣）
   status TEXT NOT NULL DEFAULT 'active',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

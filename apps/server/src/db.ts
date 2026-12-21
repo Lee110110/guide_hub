@@ -68,6 +68,26 @@ function migrate(db: DB): void {
   if (hasTable('commissions') && !hasColumn('commissions', 'beneficiary_role')) {
     db.exec('ALTER TABLE commissions ADD COLUMN beneficiary_role TEXT');
   }
+  // ---- 角色/规则拆分迁移：旧 distributor_roles（含比例）→ commission_rules + 绑定 ----
+  if (hasTable('distributor_roles') && hasColumn('distributor_roles', 'level1_bps') && !hasColumn('distributor_roles', 'rule_id')) {
+    db.exec('ALTER TABLE distributor_roles ADD COLUMN rule_id INTEGER');
+    const roles = db.prepare('SELECT * FROM distributor_roles').all() as any[];
+    const now = Date.now();
+    for (const r of roles) {
+      const info = db
+        .prepare(
+          `INSERT INTO commission_rules (title, level1_bps, level2_bps, scope, description, status, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?)`
+        )
+        .run(`${r.role_name}规则`, r.level1_bps ?? 0, r.level2_bps ?? 0, r.scope ?? '["base","membership"]', r.description ?? '', r.status ?? 'active', now, now);
+      db.prepare('UPDATE distributor_roles SET rule_id = ? WHERE role_name = ?').run(Number(info.lastInsertRowid), r.role_name);
+    }
+    console.log('[migrate] 角色比例已拆分为规则并绑定（commission_rules）');
+  }
+  // 角色表补 rule_id（新建库由 schema 创建）
+  if (hasTable('distributor_roles') && !hasColumn('distributor_roles', 'rule_id')) {
+    db.exec('ALTER TABLE distributor_roles ADD COLUMN rule_id INTEGER');
+  }
   // ---- 导游层合并迁移：guides/guide_accounts → workbench_accounts + users ----
   if (hasTable('guides')) {
     const now = Date.now();

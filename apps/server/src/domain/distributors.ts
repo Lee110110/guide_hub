@@ -1,10 +1,19 @@
-// 分佣角色域：角色 CRUD、按角色取比例、申请/审批
+// 分佣角色/规则域：角色（身份实体）绑定规则（费率实体）；申请/审批
 import type { DB } from '../db.js';
 import { nowTs } from '../config.js';
 
 export interface DistributorRole {
   role_name: string;
-  tier: 'l1' | 'l2';
+  description: string;
+  status: string;
+  rule_id: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CommissionRule {
+  id: number;
+  title: string;
   level1_bps: number;
   level2_bps: number;
   scope: string;
@@ -14,38 +23,126 @@ export interface DistributorRole {
   updated_at: number;
 }
 
+// ---------- 规则 CRUD ----------
+
+export function listRules(db: DB): any[] {
+  return db
+    .prepare(
+      `SELECT r.*, IFNULL(GROUP_CONCAT(dr.role_name), '') AS bound_roles
+       FROM commission_rules r
+       LEFT JOIN distributor_roles dr ON dr.rule_id = r.id
+       GROUP BY r.id ORDER BY r.id DESC`
+    )
+    .all() as any[];
+}
+
+export function getRule(db: DB, id: number): CommissionRule | null {
+  return (db.prepare('SELECT * FROM commission_rules WHERE id = ?').get(id) as CommissionRule) ?? null;
+}
+
+export function createRule(db: DB, input: {
+  title: string; level1Bps: number; level2Bps: number;
+  scope?: string[]; description?: string;
+}): CommissionRule {
+  if (!input.title) throw new Error('规则标题不能为空');
+  if (db.prepare('SELECT 1 FROM commission_rules WHERE title = ?').get(input.title)) {
+    throw new Error(`规则「${input.title}」已存在`);
+  }
+  const scope = JSON.stringify(input.scope ?? ['base', 'membership']);
+  const info = db
+    .prepare(
+      `INSERT INTO commission_rules (title, level1_bps, level2_bps, scope, description, status, created_at, updated_at)
+       VALUES (?,?,?,?,?, 'active', ?, ?)`
+    )
+    .run(input.title, input.level1Bps, input.level2Bps, scope, input.description ?? '', nowTs(), nowTs());
+  return getRule(db, Number(info.lastInsertRowid))!;
+}
+
+export function updateRule(db: DB, id: number, patch: {
+  title?: string; level1Bps?: number; level2Bps?: number; scope?: string[]; description?: string; status?: string;
+}): void {
+  const fields: string[] = [];
+  const params: unknown[] = [];
+  if (patch.title !== undefined) { fields.push('title = ?'); params.push(patch.title); }
+  if (patch.level1Bps !== undefined) { fields.push('level1_bps = ?'); params.push(patch.level1Bps); }
+  if (patch.level2Bps !== undefined) { fields.push('level2_bps = ?'); params.push(patch.level2Bps); }
+  if (patch.scope !== undefined) { fields.push('scope = ?'); params.push(JSON.stringify(patch.scope)); }
+  if (patch.description !== undefined) { fields.push('description = ?'); params.push(patch.description); }
+  if (patch.status !== undefined) { fields.push('status = ?'); params.push(patch.status); }
+  if (fields.length) {
+    fields.push('updated_at = ?');
+    params.push(nowTs(), id);
+    db.prepare(`UPDATE commission_rules SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+  }
+}
+
+export function deleteRule(db: DB, id: number): void {
+  const used = db.prepare('SELECT COUNT(*) AS n FROM distributor_roles WHERE rule_id = ?').get(id) as any;
+  if (used.n > 0) throw new Error(`该规则已被 ${used.n} 个角色绑定，不可删除（可停用或先解绑角色）`);
+  db.prepare('DELETE FROM commission_rules WHERE id = ?').run(id);
+}
+
+/** 把规则绑定到一组角色（覆盖这些角色原有的绑定） */
+export function bindRule(db: DB, ruleId: number, roleNames: string[]): { bound: number } {
+  const rule = getRule(db, ruleId);
+  if (!rule) throw new Error('规则不存在');
+  let bound = 0;
+  for (const name of roleNames) {
+    const role = getRole(db, name);
+    if (!role) throw new Error(`角色「${name}」不存在`);
+    db.prepare('UPDATE distributor_roles SET rule_id = ?, updated_at = ? WHERE role_name = ?').run(ruleId, nowTs(), name);
+    bound++;
+  }
+  return { bound };
+}
+
 // ---------- 角色 CRUD ----------
 
-export function listRoles(db: DB): DistributorRole[] {
-  return db.prepare('SELECT * FROM distributor_roles ORDER BY tier, role_name').all() as DistributorRole[];
+export function listRoles(db: DB): any[] {
+  return db
+    .prepare(
+      `SELECT dr.*, cr.title AS rule_title, cr.level1_bps, cr.level2_bps, cr.scope, cr.status AS rule_status
+       FROM distributor_roles dr LEFT JOIN commission_rules cr ON cr.id = dr.rule_id
+       ORDER BY dr.role_name`
+    )
+    .all() as any[];
 }
 
 export function getRole(db: DB, roleName: string): DistributorRole | null {
   return (db.prepare('SELECT * FROM distributor_roles WHERE role_name = ?').get(roleName) as DistributorRole) ?? null;
 }
 
+/** 角色及其绑定的规则（工作台展示用） */
+export function getRoleWithRule(db: DB, roleName: string | null): { role: DistributorRole | null; rule: CommissionRule | null } {
+  if (!roleName) return { role: null, rule: null };
+  const role = getRole(db, roleName);
+  if (!role) return { role: null, rule: null };
+  const rule = role.rule_id ? getRule(db, role.rule_id) : null;
+  return { role, rule };
+}
+
 export function createRole(db: DB, input: {
-  roleName: string; tier: 'l1' | 'l2'; level1Bps?: number; level2Bps?: number;
-  scope?: string[]; description?: string;
+  roleName: string; description?: string; ruleId?: number;
 }): DistributorRole {
   if (getRole(db, input.roleName)) throw new Error(`角色「${input.roleName}」已存在`);
-  const scope = JSON.stringify(input.scope ?? ['base', 'membership']);
+  if (input.ruleId && !getRule(db, input.ruleId)) throw new Error('要绑定的规则不存在');
   db.prepare(
-    `INSERT INTO distributor_roles (role_name, tier, level1_bps, level2_bps, scope, description, status, created_at, updated_at)
-     VALUES (?,?,?,?,?,?, 'active', ?, ?)`
-  ).run(input.roleName, input.tier, input.level1Bps ?? 0, input.level2Bps ?? 0, scope, input.description ?? '', nowTs(), nowTs());
+    `INSERT INTO distributor_roles (role_name, description, rule_id, status, created_at, updated_at)
+     VALUES (?,?,?, 'active', ?, ?)`
+  ).run(input.roleName, input.description ?? '', input.ruleId ?? null, nowTs(), nowTs());
   return getRole(db, input.roleName)!;
 }
 
 export function updateRole(db: DB, roleName: string, patch: {
-  level1Bps?: number; level2Bps?: number; scope?: string[]; description?: string; status?: string;
+  description?: string; ruleId?: number | null; status?: string;
 }): void {
   const fields: string[] = [];
   const params: unknown[] = [];
-  if (patch.level1Bps !== undefined) { fields.push('level1_bps = ?'); params.push(patch.level1Bps); }
-  if (patch.level2Bps !== undefined) { fields.push('level2_bps = ?'); params.push(patch.level2Bps); }
-  if (patch.scope !== undefined) { fields.push('scope = ?'); params.push(JSON.stringify(patch.scope)); }
   if (patch.description !== undefined) { fields.push('description = ?'); params.push(patch.description); }
+  if (patch.ruleId !== undefined) {
+    if (patch.ruleId !== null && !getRule(db, patch.ruleId)) throw new Error('要绑定的规则不存在');
+    fields.push('rule_id = ?'); params.push(patch.ruleId);
+  }
   if (patch.status !== undefined) { fields.push('status = ?'); params.push(patch.status); }
   if (fields.length) {
     fields.push('updated_at = ?');
@@ -60,23 +157,24 @@ export function deleteRole(db: DB, roleName: string): void {
   db.prepare('DELETE FROM distributor_roles WHERE role_name = ?').run(roleName);
 }
 
-/** 按角色取 L1/L2 比例（含 scope 匹配；角色不存在或停用 → null） */
+/** 按角色取 L1/L2 比例：角色 → 绑定的规则（角色或规则停用/未绑定/范围不匹配 → null） */
 export function getRatesForRole(db: DB, roleName: string | null, orderType?: string): {
-  level1Bps: number; level2Bps: number; roleName: string; tier: string;
+  level1Bps: number; level2Bps: number; roleName: string; ruleTitle: string;
 } | null {
-  // 无角色 → 默认（无分佣资格）
   if (!roleName) return null;
   const role = getRole(db, roleName);
-  if (!role || role.status !== 'active') return null;
+  if (!role || role.status !== 'active' || !role.rule_id) return null;
+  const rule = getRule(db, role.rule_id);
+  if (!rule || rule.status !== 'active') return null;
   if (orderType) {
-    const scope = JSON.parse(role.scope || '[]') as string[];
+    const scope = JSON.parse(rule.scope || '[]') as string[];
     if (!scope.includes(orderType)) return null;
   }
   return {
-    level1Bps: role.level1_bps,
-    level2Bps: role.level2_bps,
+    level1Bps: rule.level1_bps,
+    level2Bps: rule.level2_bps,
     roleName: role.role_name,
-    tier: role.tier,
+    ruleTitle: rule.title,
   };
 }
 
@@ -88,11 +186,6 @@ export function assignUserRole(db: DB, userId: string, roleName: string): any {
   const role = getRole(db, roleName);
   if (!role) throw new Error(`角色「${roleName}」不存在`);
   if (role.status !== 'active') throw new Error(`角色「${roleName}」已停用，不可分配`);
-  if (role.tier !== user.distributor_tier) {
-    throw new Error(
-      `角色层级（${role.tier === 'l1' ? '一级' : '二级'}）与用户身份（${user.distributor_tier === 'l1' ? '一级' : '二级'}）不一致`
-    );
-  }
   db.prepare('UPDATE users SET role_name = ? WHERE user_id = ?').run(roleName, userId);
   return db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId);
 }

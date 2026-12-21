@@ -160,10 +160,8 @@ export default function UserDetailPage() {
   if (!data) return <div>未找到用户</div>;
 
   const tier = TIER_TEXT[data.user.distributor_tier];
-  // 可选角色：启用中 + 层级与用户身份一致
-  const selectableRoles = roles.filter(
-    (r: any) => r.status === 'active' && r.tier === data.user.distributor_tier
-  );
+  // 可选角色：启用中（角色通过绑定规则获得比例，无层级限制）
+  const selectableRoles = roles.filter((r: any) => r.status === 'active');
 
   return (
     <div>
@@ -210,7 +208,7 @@ export default function UserDetailPage() {
               onChange={setRoleInput}
               options={selectableRoles.map((r: any) => ({
                 value: r.role_name,
-                label: `${r.role_name}（一级 ${(r.level1_bps / 100).toFixed(0)}% / 二级 ${(r.level2_bps / 100).toFixed(0)}%，${r.status === 'active' ? '启用' : '停用'}）`,
+                label: `${r.role_name}${r.rule_title ? `（${r.rule_title}：一级 ${(r.level1_bps / 100).toFixed(0)}% / 二级 ${(r.level2_bps / 100).toFixed(0)}%）` : '（未绑定规则）'}`,
               }))}
             />
             <Popconfirm
@@ -228,7 +226,7 @@ export default function UserDetailPage() {
               </Button>
             </Popconfirm>
             <span style={{ color: '#999', fontSize: 12 }}>
-              仅可选启用中、层级与用户身份（{tier ? tier.text : '—'}）一致的角色
+              仅可选启用中的角色；角色未绑定规则时不计佣
             </span>
           </Space>
         ) : (

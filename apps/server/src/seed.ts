@@ -4,7 +4,7 @@ import { openDb, type DB } from './db.js';
 import { config } from './config.js';
 import { hashPassword } from './auth.js';
 import { ensureUser, bindBuyer, bindDistributor } from './domain/bindings.js';
-import { createRole } from './domain/distributors.js';
+import { createRole, createRule } from './domain/distributors.js';
 import { createAccount } from './domain/accounts.js';
 import { onOrderPaid } from './domain/orders.js';
 import { runSettlementScan } from './domain/commissions.js';
@@ -22,10 +22,13 @@ export function seedBase(db: DB): void {
     db.prepare('INSERT INTO admin_users (username, password_hash, display_name, role, created_at) VALUES (?,?,?,?,?)')
       .run(u.username, hashPassword(u.password), u.displayName, u.role, Date.now());
   }
-  // 角色
-  createRole(db, { roleName: 'l1_gold', tier: 'l1', level1Bps: 1000, level2Bps: 500, description: '一级·金牌' });
-  createRole(db, { roleName: 'l1_default', tier: 'l1', level1Bps: 700, level2Bps: 300, description: '一级·默认' });
-  createRole(db, { roleName: 'l2_default', tier: 'l2', level1Bps: 500, level2Bps: 200, description: '二级·默认' });
+  // 规则 + 角色（角色绑定规则）
+  const goldRule = createRule(db, { title: '金牌比例', level1Bps: 1000, level2Bps: 500, description: '金牌身份专属费率' });
+  const defaultRule = createRule(db, { title: '标准比例', level1Bps: 700, level2Bps: 300, description: '默认费率' });
+  const l2Rule = createRule(db, { title: '二级比例', level1Bps: 500, level2Bps: 200, description: '二级默认费率' });
+  createRole(db, { roleName: 'l1_gold', description: '一级·金牌', ruleId: goldRule.id });
+  createRole(db, { roleName: 'l1_default', description: '一级·默认', ruleId: defaultRule.id });
+  createRole(db, { roleName: 'l2_default', description: '二级·默认', ruleId: l2Rule.id });
   // 设置
   setSetting(db, 'lock_in_days', '90');
   setSetting(db, 'upgrade_order_threshold', '500');

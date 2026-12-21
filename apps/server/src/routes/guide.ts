@@ -6,7 +6,7 @@ import type { DB } from '../db.js';
 import { requireGuide, ok, fail, verifyPassword, signGuide, hashPassword } from '../auth.js';
 import { getBalance } from '../db.js';
 import { listOrders } from '../domain/orders.js';
-import { listRoles, createApplication, getRole } from '../domain/distributors.js';
+import { listRoles, createApplication, getRoleWithRule } from '../domain/distributors.js';
 import { getUser, getDistributorUpline } from '../domain/bindings.js';
 import { userStats, resolveRange } from '../domain/stats.js';
 import { getLockInDays, getUpgradeOrderThreshold } from '../domain/settings.js';
@@ -182,32 +182,34 @@ export function guideRouter(db: DB): express.Router {
     });
   });
 
-  // 合作规则（按角色费率说明）
+  // 合作规则（按角色绑定的规则说明）
   r.get('/me/rules', (req, res) => {
     const uid = withUid(req);
     const u = getUser(db, uid);
     const lockInDays = getLockInDays(db);
     const upgradeThreshold = getUpgradeOrderThreshold(db);
-    const role = u?.role_name ? getRole(db, u.role_name) : null;
-    const l1Bps = role?.level1_bps ?? null;
-    const l2Bps = role?.level2_bps ?? null;
-    const rateText = role
+    const { role, rule } = getRoleWithRule(db, u?.role_name ?? null);
+    const l1Bps = rule?.level1_bps ?? null;
+    const l2Bps = rule?.level2_bps ?? null;
+    const rateText = rule
       ? `一级 ${(l1Bps! / 100).toFixed(0)}% + 二级 ${(l2Bps! / 100).toFixed(0)}%`
-      : '暂未分配计佣角色，请联系运营';
+      : '暂未绑定计佣规则，请联系运营';
+    const scope = rule ? JSON.parse(rule.scope || '[]') as string[] : [];
     ok(res, {
       tier: u?.distributor_tier ?? null,
       roleName: u?.role_name ?? null,
+      ruleTitle: rule?.title ?? null,
       level1Bps: l1Bps,
       level2Bps: l2Bps,
       rateText,
       lockInDays,
       upgradeThreshold,
-      scope: role ? JSON.parse(role.scope || '[]') : [],
+      scope,
       ruleText: [
-        role
-          ? `您的计佣角色为「${role.role_name}」（${role.tier === 'l1' ? '一级' : '二级'}）：作为直接归属人得 ${(l1Bps! / 100).toFixed(0)}%，下线产生购买时得 ${(l2Bps! / 100).toFixed(0)}%。`
-          : '您当前为普通用户：扫码购买不产生佣金关系，需申请成为分佣用户后才有计佣角色。',
-        `计佣范围：单景区导览、全国会员、主题讲解（角色计佣范围 ${role ? JSON.parse(role.scope || '[]').join('、') : '—'}）。`,
+        role && rule
+          ? `您的计佣角色为「${role.role_name}」，绑定规则「${rule.title}」：作为直接归属人得 ${(l1Bps! / 100).toFixed(0)}%，下线产生购买时得 ${(l2Bps! / 100).toFixed(0)}%。`
+          : '您当前未绑定计佣规则：扫码购买不产生佣金关系，需联系运营分配角色规则。',
+        `计佣范围：单景区导览、全国会员、主题讲解（规则计佣范围 ${scope.join('、') || '—'}）。`,
         `游客扫物料码绑定后 ${lockInDays == null ? '长期有效（不限期）' : `${lockInDays} 天内`} 的订单（含首购与复购）参与分佣，期满后绑定自动失效，不可手动改绑。`,
         `邀请码用于发展二级下线：下线扫邀请码后成为您的二级分佣用户（永久绑定，仅管理员可解绑）。二级累计计佣订单达 ${upgradeThreshold} 单可申请升级为一级。`,
         '佣金通过微信支付分账自动打入受益人微信零钱（以其小程序注册 openId 为收款方）。部分或全额退款后整笔佣金撤销，已分账部分发起回退。',
@@ -224,13 +226,14 @@ export function guideRouter(db: DB): express.Router {
     const pending = db
       .prepare("SELECT * FROM distributor_applications WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1")
       .get(uid) as any;
-    const role = u?.role_name ? getRole(db, u.role_name) : null;
+    const { role, rule } = getRoleWithRule(db, u?.role_name ?? null);
     ok(res, {
       tier: u?.distributor_tier ?? null,
       roleName: u?.role_name ?? null,
       roleStatus: role?.status ?? null,
-      level1Bps: role?.level1_bps ?? null,
-      level2Bps: role?.level2_bps ?? null,
+      ruleTitle: rule?.title ?? null,
+      level1Bps: rule?.level1_bps ?? null,
+      level2Bps: rule?.level2_bps ?? null,
       totalOrders: stats.validDealCount ?? 0,
       upgradeThreshold: threshold,
       pendingApplication: pending ?? null,
