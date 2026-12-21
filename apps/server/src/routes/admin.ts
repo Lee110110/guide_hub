@@ -14,7 +14,7 @@ import {
   setGuidePlatformUserId,
   getGuide,
 } from '../domain/guides.js';
-import { manualBind, attributionQuery, ensureUser, getUser } from '../domain/bindings.js';
+import { attributionQuery, ensureUser, getUser, unbindDistributor, cleanExpiredBindings } from '../domain/bindings.js';
 import { listOrders, markOrderFlag } from '../domain/orders.js';
 import { registerAfterSale, completeAfterSale, cancelAfterSale, listAfterSales } from '../domain/afterSales.js';
 import {
@@ -27,6 +27,7 @@ import {
 } from '../domain/commissions.js';
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
+import { createRole, updateRole, deleteRole, reviewApplication } from '../domain/distributors.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -218,29 +219,21 @@ export function adminRouter(db: DB): express.Router {
     const u = getUser(db, String(req.params.userId));
     if (!u) return fail(res, 404, 40401, '用户不存在');
     const stats = userStats(db, u.user_id, { range: 'total' });
-    const invitees = db
-      .prepare('SELECT * FROM bindings WHERE inviter_user_id = ? ORDER BY id DESC LIMIT 100')
+    const buyerBinding = db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'buyer'").get(u.user_id) ?? null;
+    const distributorBinding = db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'distributor'").get(u.user_id) ?? null;
+    const downlines = db
+      .prepare("SELECT * FROM bindings WHERE inviter_user_id = ? AND binding_type = 'distributor' ORDER BY id DESC LIMIT 100")
       .all(u.user_id);
-    const chain = db.prepare('SELECT * FROM bindings WHERE user_id = ?').get(u.user_id) ?? null;
     const commissions = db
       .prepare('SELECT * FROM commissions WHERE beneficiary_user_id = ? ORDER BY id DESC LIMIT 100')
       .all(u.user_id);
-    ok(res, { user: u, stats, chain, invitees, commissions });
+    const applications = db
+      .prepare('SELECT * FROM distributor_applications WHERE user_id = ? ORDER BY id DESC LIMIT 10')
+      .all(u.user_id);
+    ok(res, { user: u, stats, buyerBinding, distributorBinding, downlines, commissions, applications });
   });
 
   // ---------- 归属查询与留痕修正 ----------
-  r.post('/bindings', (req, res) => {
-    const schema = z.object({
-      userId: z.string().min(1),
-      inviterUserId: z.string().min(1),
-      reason: z.string().min(1),
-    });
-    const parsed = schema.safeParse(req.body ?? {});
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
-    const out = manualBind(db, { userId: parsed.data.userId, inviterUserId: parsed.data.inviterUserId, reason: parsed.data.reason }, req.adminAuth!.username);
-    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'binding.manual', parsed.data.userId, parsed.data);
-    ok(res, out);
-  });
 
   r.get('/attribution', (req, res) => {
     const { userId, orderNo, visitorId } = req.query as any;
@@ -250,9 +243,8 @@ export function adminRouter(db: DB): express.Router {
     ok(
       res,
       attributionQuery(db, {
-        inviterUserId: userId,
+        userId,
         orderNo,
-        visitorId,
       })
     );
   });
@@ -367,10 +359,9 @@ export function adminRouter(db: DB): express.Router {
     ok(
       res,
       listOrders(db, {
-        beneficiaryUserId: (req.query.userId as string) || undefined,
+        userId: (req.query.userId as string) || undefined,
         from: req.query.from ? Number(req.query.from) : undefined,
         to: req.query.to ? Number(req.query.to) : undefined,
-        status: req.query.status as any,
       })
     );
   });
@@ -525,7 +516,7 @@ export function adminRouter(db: DB): express.Router {
       to: req.query.to ? Number(req.query.to) : undefined,
     });
     const rows = listOrders(db, {
-      beneficiaryUserId: (req.query.userId as string) || undefined,
+      userId: (req.query.userId as string) || undefined,
       from: range.from,
       to: range.to,
     });
@@ -598,6 +589,120 @@ export function adminRouter(db: DB): express.Router {
 
   r.get('/card-config', (req, res) => {
     ok(res, { cardLinkPrefix: config.cardLinkPrefix, templateVersion: 'v1' });
+  });
+
+  // ---------- 绑定管理 ----------
+  r.post('/bindings/unbind-distributor', (req, res) => {
+    const userId = String(req.body?.userId ?? '');
+    if (!userId) return fail(res, 400, 40001, '缺少 userId');
+    const out = unbindDistributor(db, userId, req.adminAuth!.username);
+    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'binding.unbind', userId, {});
+    ok(res, out);
+  });
+
+  r.post('/bindings/clean-expired', (_req, res) => {
+    ok(res, { cleaned: cleanExpiredBindings(db) });
+  });
+
+  // ---------- 角色 ----------
+  r.get('/roles', (_req, res) => {
+    ok(res, db.prepare('SELECT * FROM distributor_roles ORDER BY tier, role_name').all());
+  });
+
+  r.post('/roles', (req, res) => {
+    const { roleName, tier, level1Bps, level2Bps, scope, description } = req.body ?? {};
+    if (!roleName || !tier || level1Bps === undefined || level2Bps === undefined) {
+      return fail(res, 400, 40001, '参数错误');
+    }
+    try {
+      ok(res, createRole(db, { roleName, tier, level1Bps, level2Bps, scope, description }));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  r.patch('/roles/:roleName', (req, res) => {
+    try {
+      updateRole(db, String(req.params.roleName), req.body ?? {});
+      ok(res, db.prepare('SELECT * FROM distributor_roles WHERE role_name = ?').get(String(req.params.roleName)));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  r.delete('/roles/:roleName', (req, res) => {
+    try {
+      deleteRole(db, String(req.params.roleName));
+      ok(res, { deleted: true });
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // ---------- 申请审批 ----------
+  r.get('/applications', (req, res) => {
+    const status = req.query.status as string;
+    const cond = status ? 'WHERE a.status = ?' : '';
+    const params = status ? [status] : [];
+    ok(res, db
+      .prepare(
+        `SELECT a.*, u.name, u.openid, u.distributor_tier, u.role_name
+         FROM distributor_applications a LEFT JOIN users u ON u.user_id = a.user_id
+         ${cond} ORDER BY a.created_at DESC LIMIT 200`
+      )
+      .all(...params));
+  });
+
+  r.post('/applications/:id/approve', (req, res) => {
+    try {
+      const out = reviewApplication(db, Number(req.params.id), true, req.body?.note ?? '', req.adminAuth!.username);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'application.approve', String(req.params.id), {});
+      ok(res, out);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  r.post('/applications/:id/reject', (req, res) => {
+    try {
+      const out = reviewApplication(db, Number(req.params.id), false, req.body?.note ?? '', req.adminAuth!.username);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'application.reject', String(req.params.id), {});
+      ok(res, out);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // ---------- 全局设置 ----------
+  r.get('/settings', (_req, res) => {
+    const settings = db.prepare('SELECT * FROM global_settings').all() as any[];
+    const out: any = {};
+    for (const s of settings) out[s.key] = s.value;
+    out.lockInDays = out.lock_in_days === 'permanent' ? null : Number(out.lock_in_days ?? 90);
+    out.upgradeOrderThreshold = Number(out.upgrade_order_threshold ?? 500);
+    ok(res, out);
+  });
+
+  r.put('/settings/:key', (req, res) => {
+    const key = String(req.params.key);
+    const value = String(req.body?.value ?? '');
+    if (key === 'lock_in_days') {
+      if (value === 'permanent' || value === '') {
+        setSetting(db, 'lock_in_days', 'permanent');
+      } else {
+        const n = Number(value);
+        if (!Number.isFinite(n) || n < 1 || n > 3650) return fail(res, 400, 40001, '锁客期须为 1-3650 或 permanent');
+        setSetting(db, 'lock_in_days', String(Math.floor(n)));
+      }
+    } else if (key === 'upgrade_order_threshold') {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n < 1 || n > 100000) return fail(res, 400, 40001, '升级阈值须为正整数');
+      setSetting(db, 'upgrade_order_threshold', String(Math.floor(n)));
+    } else {
+      setSetting(db, key, value);
+    }
+    logAudit(db, req.adminAuth!.username, req.adminAuth!.role, `settings.${key}`, '', { value });
+    ok(res, { [key]: value });
   });
 
   return r;

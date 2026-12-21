@@ -78,6 +78,7 @@ export function createCommission(
     orderNo: string;
     level: number;
     beneficiaryUserId: string;
+    beneficiaryRole?: string;
     baseFen: number;
     levelBps: number;
     waitingDays: number;
@@ -88,14 +89,15 @@ export function createCommission(
   const expectedSettleAt = opts.paidAt + opts.waitingDays * 86_400_000;
   const info = db
     .prepare(
-      `INSERT INTO commissions (commission_no, order_no, level, beneficiary_user_id, base_fen, level_bps, amount_fen, status, expected_settle_at, updated_at)
-       VALUES (?,?,?,?,?,?,?, 'pending_settle', ?, ?)`
+      `INSERT INTO commissions (commission_no, order_no, level, beneficiary_user_id, beneficiary_role, base_fen, level_bps, amount_fen, status, expected_settle_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?, 'pending_settle', ?, ?)`
     )
     .run(
       opts.commissionNo,
       opts.orderNo,
       opts.level,
       opts.beneficiaryUserId,
+      opts.beneficiaryRole ?? null,
       opts.baseFen,
       opts.levelBps,
       amount,

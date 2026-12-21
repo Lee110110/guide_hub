@@ -3,6 +3,7 @@ import type { DB } from '../db.js';
 import { nowTs } from '../config.js';
 
 const DEFAULTS: Record<string, string> = {
+  upgrade_order_threshold: '500', // 二级升一级的订单数阈值
   lock_in_days: '90', // 计佣锁客期（天）：绑定后 N 天内的订单参与分佣；空 = 永久
 };
 
@@ -31,4 +32,12 @@ export function getLockInDays(db: DB): number | null {
   if (!v || v === 'permanent') return null;
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+
+/** 二级升一级的订单数阈值 */
+export function getUpgradeOrderThreshold(db: DB): number {
+  const v = getSetting(db, 'upgrade_order_threshold');
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 500;
 }

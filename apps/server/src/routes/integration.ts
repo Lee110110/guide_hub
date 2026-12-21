@@ -1,9 +1,8 @@
-// 听着游后端对接接口（X-Api-Key 认证）。
-// 对接契约详见 docs/miniapp-integration.md；所有接口幂等或明确报错。
+// 听着游后端对接接口（X-Api-Key 认证）
 import express from 'express';
 import type { DB } from '../db.js';
 import { requireApiKey, ok, fail } from '../auth.js';
-import { recordScan, bindUser, recordRegistration, attributionQuery } from '../domain/bindings.js';
+import { recordScan, bindBuyer, bindDistributor, recordRegistration, attributionQuery } from '../domain/bindings.js';
 import { onOrderPaid, markOrderFlag } from '../domain/orders.js';
 import { refundFromIntegration } from '../domain/afterSales.js';
 import { z } from 'zod';
@@ -12,53 +11,41 @@ export function integrationRouter(db: DB): express.Router {
   const r = express.Router();
   r.use(express.json(), requireApiKey(db));
 
-  const scanSchema = z.object({
-    code: z.string().min(1),
-    visitorId: z.string().min(1),
-    ts: z.number().int().optional(),
-  });
   r.post('/scan', (req, res) => {
-    const parsed = scanSchema.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
+    const { code, visitorId, codeType, ts } = req.body ?? {};
+    if (!code || !visitorId) return fail(res, 400, 40001, '参数错误');
     try {
-      ok(res, recordScan(db, parsed.data));
+      ok(res, recordScan(db, { code, visitorId, codeType, ts }));
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
   });
 
-  const bindSchema = z.object({
-    userId: z.string().min(1),
-    visitorId: z.string().optional(),
-    code: z.string().optional(),
-  });
+  // 扫物料码 → 建立购买归属（锁客期内有效）
   r.post('/bind', (req, res) => {
-    const parsed = bindSchema.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
-    ok(res, bindUser(db, parsed.data));
+    const { userId, materialCode, visitorId } = req.body ?? {};
+    if (!userId || !materialCode) return fail(res, 400, 40001, '参数错误');
+    ok(res, bindBuyer(db, { userId, materialCode, visitorId }));
   });
 
-  const regSchema = z.object({
-    userId: z.string().min(1),
-    visitorId: z.string().optional(),
-    openid: z.string().optional(), // 小程序 openId（分账接收方）
-    ts: z.number().int().optional(),
+  // 扫邀请码 → 成为二级分佣用户（建立 L2→L1 分销关系）
+  r.post('/distributor-bind', (req, res) => {
+    const { userId, inviteCode } = req.body ?? {};
+    if (!userId || !inviteCode) return fail(res, 400, 40001, '参数错误');
+    ok(res, bindDistributor(db, { userId, inviteCode }));
   });
+
   r.post('/user-registered', (req, res) => {
-    const parsed = regSchema.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
-    try {
-      ok(res, recordRegistration(db, parsed.data));
-    } catch (e: any) {
-      fail(res, 400, 40002, e.message);
-    }
+    const { userId, visitorId, openid, ts } = req.body ?? {};
+    if (!userId) return fail(res, 400, 40001, '参数错误');
+    ok(res, recordRegistration(db, { userId, visitorId, openid, ts }));
   });
 
   const orderPaidSchema = z.object({
     orderNo: z.string().min(1),
     userId: z.string().min(1),
     orderType: z.enum(['base', 'membership', 'theme']),
-    transactionId: z.string().optional(), // 微信支付订单号（分账指令必填，建议必传）
+    transactionId: z.string().optional(),
     goodsName: z.string().optional(),
     scenicName: z.string().optional(),
     paidFen: z.number().int().min(0),
@@ -68,7 +55,7 @@ export function integrationRouter(db: DB): express.Router {
     channelSettled: z.boolean().optional(),
   });
   r.post('/order-paid', (req, res) => {
-    const parsed = orderPaidSchema.safeParse(req.body);
+    const parsed = orderPaidSchema.safeParse(req.body ?? {});
     if (!parsed.success) return fail(res, 400, 40001, '参数错误');
     try {
       ok(res, onOrderPaid(db, parsed.data));
@@ -93,17 +80,11 @@ export function integrationRouter(db: DB): express.Router {
     });
   }
 
-  const refundSchema = z.object({
-    orderNo: z.string().min(1),
-    type: z.enum(['full', 'partial']),
-    refundFen: z.number().int().min(0),
-    reason: z.string().optional().default('退款'),
-  });
   r.post('/order-refund', (req, res) => {
-    const parsed = refundSchema.safeParse(req.body);
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
+    const { orderNo, type, refundFen, reason } = req.body ?? {};
+    if (!orderNo) return fail(res, 400, 40001, '缺少 orderNo');
     try {
-      ok(res, refundFromIntegration(db, parsed.data));
+      ok(res, refundFromIntegration(db, { orderNo, type: type ?? 'full', refundFen: refundFen ?? 0, reason: reason ?? '退款' }));
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }

@@ -1,15 +1,11 @@
-// 订单域：支付事件 → 订单快照 + 两级佣金。
-// 佣金结构：一单最多两条（-L1 一级 7% / -L2 二级 3%）；邀请人无上级 → -L1 按合并比例（10%）拿满。
+// 订单域：角色驱动的佣金计算。
+// 佣金链：买家 → 归属人（分佣用户，按角色取 L1 比例）→ 归属人的上级（按角色取 L2 比例）。
+// 仅分佣用户（l1/l2）产生佣金；普通用户归属不产生佣金。
 import type { DB } from '../db.js';
 import { nowTs } from '../config.js';
-import {
-  createCommission,
-  evalOrderSettlement,
-  type CommissionRow,
-} from './commissions.js';
-import { getChain } from './bindings.js';
-import { withinAttributeWindow } from './attribute.js';
-import { getLockInDays } from './settings.js';
+import { createCommission, evalOrderSettlement, type CommissionRow } from './commissions.js';
+import { getBuyerChain } from './bindings.js';
+import { getRatesForRole } from './distributors.js';
 
 export interface OrderPaidInput {
   orderNo: string;
@@ -25,40 +21,7 @@ export interface OrderPaidInput {
   channelSettled?: boolean;
 }
 
-/**
- * 判断用户是否为导游（关联了导游档案的用户）
- */
-function isGuideUser(db: DB, userId: string): boolean {
-  const acc = db.prepare('SELECT 1 FROM guide_accounts WHERE platform_user_id = ?').get(userId);
-  return !!acc;
-}
-
-/**
- * 规则解析（人群完全隔离）：按受益人身份严格匹配对应人群的规则。
- * - 导游用户 → 只匹配 audience='guide' 的规则，无匹配则无佣金
- * - 普通用户 → 只匹配 audience='default' 的规则，无匹配则无佣金
- * 两套人群规则互不影响、互不覆盖、互不回退。
- * 人群内再按 scope 匹配商品类型，同 scope 取 effective_from 最新。
- */
-export function ruleAt(db: DB, ts: number, orderType?: string, beneficiaryUserId?: string): any | undefined {
-  const isGuide = beneficiaryUserId ? isGuideUser(db, beneficiaryUserId) : false;
-  const audience = isGuide ? 'guide' : 'default';
-
-  const candidates = db
-    .prepare(
-      "SELECT * FROM rule_versions WHERE status = 'active' AND effective_from <= ? AND audience = ? ORDER BY effective_from DESC, id DESC"
-    )
-    .all(ts, audience) as any[];
-
-  for (const r of candidates) {
-    if (!orderType) return r; // 未指定商品类型（展示场景）→ 该人群最新一条
-    const scope = JSON.parse(r.scope || '[]') as string[];
-    if (scope.includes(orderType)) return r;
-  }
-  return undefined;
-}
-
-/** 支付成功（幂等，按订单号）→ 生成一/两条佣金 */
+/** 支付成功（幂等，按订单号）→ 按角色驱动生成佣金 */
 export function onOrderPaid(db: DB, input: OrderPaidInput): {
   snapshot: any;
   commissions: CommissionRow[];
@@ -69,28 +32,26 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
     const commissions = db
       .prepare('SELECT * FROM commissions WHERE order_no = ? ORDER BY level')
       .all(input.orderNo) as CommissionRow[];
-    return { snapshot: existing, commissions, reason: '重复上报，返回已有快照' };
+    return { snapshot: existing, commissions, reason: '重复上报' };
   }
   const paidAt = input.paidAt ?? nowTs();
-  const chain = getChain(db, input.userId);
-  const binding = db.prepare('SELECT * FROM bindings WHERE user_id = ?').get(input.userId) as any;
-
-  // 分别为 L1 / L2 受益人解析规则（各自判断是否导游 → 匹配对应人群规则）
-  const ruleL1 = chain.l1 ? ruleAt(db, paidAt, input.orderType, chain.l1.user_id) : undefined;
-  const ruleL2 = chain.l2 ? ruleAt(db, paidAt, input.orderType, chain.l2.user_id) : undefined;
+  const chain = getBuyerChain(db, input.userId);
 
   let noCommissionReason = '';
-  if (!chain.l1) {
-    noCommissionReason = '无邀请人（自然流量）';
-  } else if (!ruleL1) {
-    noCommissionReason = '无生效收益规则';
-  } else if (!withinAttributeWindow(binding, getLockInDays(db), paidAt)) {
-    const lid = getLockInDays(db);
-    noCommissionReason = `锁客期外订单（绑定后 ${lid ?? '不限'} 天）`;
+  if (!chain.owner) {
+    noCommissionReason = '无购买归属（未扫物料码或已过期）';
+  } else if (!chain.owner.distributor_tier) {
+    noCommissionReason = '归属人非分佣用户';
   } else {
-    const scope = JSON.parse(ruleL1.scope || '[]') as string[];
-    if (!scope.includes(input.orderType)) {
-      noCommissionReason = `商品类型 ${input.orderType} 不在计佣范围`;
+    const rates = getRatesForRole(db, chain.owner.role_name, input.orderType);
+    if (!rates) {
+      noCommissionReason = `归属人角色无匹配规则（角色：${chain.owner.role_name ?? '无'}，商品：${input.orderType}）`;
+    } else if (chain.upline) {
+      const uplineRates = getRatesForRole(db, chain.upline.role_name, input.orderType);
+      if (!uplineRates) {
+        // 上级无匹配规则 → 上级无 L2 佣金，但 L1 仍有
+        // 继续计佣但只有 L1
+      }
     }
   }
 
@@ -99,51 +60,49 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
        benefit_opened, channel_settled, transaction_id, no_commission_reason, paid_at, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
-    input.orderNo,
-    input.userId,
-    input.orderType,
-    input.goodsName ?? '',
-    input.scenicName ?? '',
-    input.paidFen,
-    input.channel ?? 'wxpay',
-    input.benefitOpened ? 1 : 0,
-    input.channelSettled ? 1 : 0,
-    input.transactionId ?? null,
-    noCommissionReason,
-    paidAt,
-    nowTs()
+    input.orderNo, input.userId, input.orderType, input.goodsName ?? '', input.scenicName ?? '',
+    input.paidFen, input.channel ?? 'wxpay', input.benefitOpened ? 1 : 0, input.channelSettled ? 1 : 0,
+    input.transactionId ?? null, noCommissionReason, paidAt, nowTs()
   );
 
   const commissions: CommissionRow[] = [];
-  if (!noCommissionReason && ruleL1 && chain.l1) {
-    // 一级：直接邀请人；无上级时按合并比例拿满（用 L1 受益人的规则）
-    const l1Bps = chain.l2 ? ruleL1.level1_bps : ruleL1.level1_bps + ruleL1.level2_bps;
-    commissions.push(
-      createCommission(db, {
-        commissionNo: `${input.orderNo}-L1`,
-        orderNo: input.orderNo,
-        level: 1,
-        beneficiaryUserId: chain.l1.user_id,
-        baseFen: input.paidFen,
-        levelBps: l1Bps,
-        waitingDays: ruleL1.waiting_days,
-        paidAt,
-      })
-    );
-    // 二级：邀请人的邀请人（严格用 L2 受益人自己的人群规则；无匹配则该级无佣金）
-    if (chain.l2 && ruleL2) {
+  if (!noCommissionReason && chain.owner) {
+    const ownerRates = getRatesForRole(db, chain.owner.role_name, input.orderType);
+    if (ownerRates) {
+      // L1 佣金：归归属人
       commissions.push(
         createCommission(db, {
-          commissionNo: `${input.orderNo}-L2`,
+          commissionNo: `${input.orderNo}-L1`,
           orderNo: input.orderNo,
-          level: 2,
-          beneficiaryUserId: chain.l2.user_id,
+          level: 1,
+          beneficiaryUserId: chain.owner.user_id,
+          beneficiaryRole: chain.owner.role_name,
           baseFen: input.paidFen,
-          levelBps: ruleL2.level2_bps,
-          waitingDays: ruleL2.waiting_days,
+          levelBps: ownerRates.level1Bps,
+          waitingDays: 7,
           paidAt,
         })
       );
+
+      // L2 佣金：归归属人的上级（上级也是分佣用户且有匹配规则时）
+      if (chain.upline && chain.upline.distributor_tier) {
+        const uplineRates = getRatesForRole(db, chain.upline.role_name, input.orderType);
+        if (uplineRates) {
+          commissions.push(
+            createCommission(db, {
+              commissionNo: `${input.orderNo}-L2`,
+              orderNo: input.orderNo,
+              level: 2,
+              beneficiaryUserId: chain.upline.user_id,
+              beneficiaryRole: chain.upline.role_name,
+              baseFen: input.paidFen,
+              levelBps: uplineRates.level2Bps,
+              waitingDays: 7,
+              paidAt,
+            })
+          );
+        }
+      }
     }
     if (input.benefitOpened && input.channelSettled) {
       evalOrderSettlement(db, input.orderNo);
@@ -156,66 +115,31 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
   };
 }
 
-/** 权益开通 / 渠道结算 / 开始收听（幂等置位，前两者触发结算评估） */
+/** 权益开通 / 渠道结算 / 开始收听 */
 export function markOrderFlag(
   db: DB,
   orderNo: string,
   flag: 'benefit_opened' | 'channel_settled' | 'listening_started'
-): { ok: boolean; snapshot: any } {
-  const row = db.prepare('SELECT * FROM order_snapshots WHERE order_no = ?').get(orderNo) as any;
-  if (!row) throw new Error('订单不存在：' + orderNo);
-  if (!row[flag]) {
-    db.prepare(`UPDATE order_snapshots SET ${flag} = 1 WHERE order_no = ?`).run(orderNo);
-  }
+): { ok: boolean } {
+  const row = db.prepare('SELECT 1 FROM order_snapshots WHERE order_no = ?').get(orderNo);
+  if (!row) throw new Error('订单不存在');
+  db.prepare(`UPDATE order_snapshots SET ${flag} = 1 WHERE order_no = ?`).run(orderNo);
   if (flag !== 'listening_started') evalOrderSettlement(db, orderNo);
-  return { ok: true, snapshot: db.prepare('SELECT * FROM order_snapshots WHERE order_no = ?').get(orderNo) };
+  return { ok: true };
 }
 
-export function listOrders(
-  db: DB,
-  opts: {
-    userId?: string;
-    beneficiaryUserId?: string;
-    from?: number;
-    to?: number;
-    status?: 'all' | string;
-  }
-): any[] {
+export function listOrders(db: DB, opts: { userId?: string; from?: number; to?: number }): any[] {
   const cond: string[] = [];
   const params: unknown[] = [];
-  if (opts.userId) {
-    cond.push('o.user_id = ?');
-    params.push(opts.userId);
-  }
-  if (opts.beneficiaryUserId) {
-    cond.push('c.beneficiary_user_id = ?');
-    params.push(opts.beneficiaryUserId);
-  }
-  if (opts.from) {
-    cond.push('o.paid_at >= ?');
-    params.push(opts.from);
-  }
-  if (opts.to) {
-    cond.push('o.paid_at < ?');
-    params.push(opts.to);
-  }
-  if (opts.status && opts.status !== 'all') {
-    if (opts.status === 'unattributed') {
-      cond.push("o.no_commission_reason LIKE '无邀请%'");
-    } else if (opts.status === 'refunded') {
-      cond.push('o.valid_deal = 0');
-    } else {
-      cond.push('c.status = ?');
-      params.push(opts.status);
-    }
-  }
+  if (opts.userId) { cond.push('o.user_id = ?'); params.push(opts.userId); }
+  if (opts.from) { cond.push('o.paid_at >= ?'); params.push(opts.from); }
+  if (opts.to) { cond.push('o.paid_at < ?'); params.push(opts.to); }
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   return db
     .prepare(
       `SELECT o.*, c.commission_no, c.level, c.beneficiary_user_id, c.amount_fen AS commission_fen,
               c.level_bps, c.status AS commission_status, c.expected_settle_at
-       FROM order_snapshots o
-       LEFT JOIN commissions c ON c.order_no = o.order_no
+       FROM order_snapshots o LEFT JOIN commissions c ON c.order_no = o.order_no
        ${where} ORDER BY o.paid_at DESC LIMIT 500`
     )
     .all(...params);

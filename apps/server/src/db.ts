@@ -41,13 +41,26 @@ function dropLegacyBusinessTables(db: DB): void {
 
 /** 轻量迁移：schema.sql 只对新建库生效，已有库在此补列 */
 function migrate(db: DB): void {
-  const hasColumn = (table: string, column: string) =>
-    (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === column);
-  if (!hasColumn('order_snapshots', 'transaction_id')) {
-    db.exec('ALTER TABLE order_snapshots ADD COLUMN transaction_id TEXT');
+  const hasTable = (t: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
+  const hasColumn = (table: string, column: string) => {
+    if (!hasTable(table)) return true;
+    return (db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === column);
+  };
+  // users 表补分佣相关列（旧库升级）
+  if (hasTable('users')) {
+    if (!hasColumn('users', 'material_code')) {
+      db.exec('ALTER TABLE users ADD COLUMN material_code TEXT UNIQUE');
+    }
+    if (!hasColumn('users', 'distributor_tier')) {
+      db.exec('ALTER TABLE users ADD COLUMN distributor_tier TEXT');
+    }
+    if (!hasColumn('users', 'role_name')) {
+      db.exec('ALTER TABLE users ADD COLUMN role_name TEXT');
+    }
   }
-  if (!hasColumn('rule_versions', 'audience')) {
-    db.exec("ALTER TABLE rule_versions ADD COLUMN audience TEXT NOT NULL DEFAULT 'default'");
+  // commissions 表补 beneficiary_role
+  if (hasTable('commissions') && !hasColumn('commissions', 'beneficiary_role')) {
+    db.exec('ALTER TABLE commissions ADD COLUMN beneficiary_role TEXT');
   }
 }
 
