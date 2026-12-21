@@ -4,23 +4,23 @@ import { Toast, Dialog } from 'antd-mobile';
 import { RightOutline } from 'antd-mobile-icons';
 import { api, fen2yuan, setToken } from '../api';
 
-// 分账模式钱包：佣金经微信支付分账实时打入绑定的微信零钱（无提现动作）
+// 分账模式钱包：佣金经微信支付分账实时打入受益人注册的微信零钱（无提现动作）
 export default function HomePage() {
   const nav = useNavigate();
   const [w, setW] = useState<any>(null);
   const [me, setMe] = useState<any>(null);
-  const [wechat, setWechat] = useState<any>(null);
+  const [dist, setDist] = useState<any>(null);
 
   const load = async () => {
     try {
-      const [wallet, me, wc] = await Promise.all([
+      const [wallet, me, d] = await Promise.all([
         api('GET', '/api/guide/me/wallet'),
         api('GET', '/api/guide/me'),
-        api('GET', '/api/guide/me/wechat'),
+        api('GET', '/api/guide/me/distributor'),
       ]);
       setW(wallet);
       setMe(me);
-      setWechat(wc);
+      setDist(d);
     } catch (e: any) {
       Toast.show(e.message);
     }
@@ -32,13 +32,18 @@ export default function HomePage() {
   if (!w) return null;
   const b = w.balances;
 
+  const TIER_TEXT: Record<string, string> = {
+    l1: '一级分佣用户',
+    l2: '二级分佣用户',
+  };
+
   const Row = ({ label, value, hint }: { label: string; value: string; hint?: string }) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f2f3f5' }}>
       <div>
         <div style={{ fontSize: 14 }}>{label}</div>
         {hint && <div style={{ fontSize: 11, color: '#999' }}>{hint}</div>}
       </div>
-      <div style={{ fontWeight: 700 }}>¥{value}</div>
+      <div style={{ fontWeight: 700 }}>{value}</div>
     </div>
   );
 
@@ -67,6 +72,14 @@ export default function HomePage() {
             <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>
               {me?.status === 'active' ? '合作中' : me?.status === 'paused' ? '暂停新增推广' : '合作已终止'}
             </div>
+            {dist?.tier && (
+              <div
+                onClick={() => nav('/distributor')}
+                style={{ display: 'inline-block', marginTop: 6, background: 'rgba(255,255,255,0.25)', borderRadius: 10, padding: '2px 10px', fontSize: 12 }}
+              >
+                {TIER_TEXT[dist.tier] ?? '普通用户'}{dist.roleName ? ` · ${dist.roleName}` : ''} ›
+              </div>
+            )}
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: 12, opacity: 0.9 }}>已分账到零钱（元）</div>
@@ -74,30 +87,12 @@ export default function HomePage() {
           </div>
         </div>
         <div style={{ marginTop: 14, fontSize: 12, opacity: 0.9, lineHeight: 1.7 }}>
-          佣金通过微信支付分账实时打入您绑定的收款微信
+          佣金通过微信支付分账实时打入您的收款微信（小程序注册微信）
           <br />
-          {wechat?.bound
-            ? `收款微信：${wechat.wxName}（${wechat.wxOpenidMasked}）`
-            : '⚠ 尚未绑定收款微信，佣金无法分账——请先绑定'}
+          {me?.hasOpenid
+            ? '收款微信已就绪，分账将自动打入您的微信零钱'
+            : '⚠ 尚未同步收款微信（请在小程序完成登录注册）'}
         </div>
-        {!wechat?.bound && (
-          <div style={{ marginTop: 12 }}>
-            <button
-              onClick={() => nav('/wechat')}
-              style={{
-                background: '#fff',
-                color: '#ff7a2f',
-                border: 'none',
-                borderRadius: 20,
-                padding: '8px 24px',
-                fontSize: 15,
-                fontWeight: 700,
-              }}
-            >
-              去绑定收款微信
-            </button>
-          </div>
-        )}
       </div>
 
       <div style={{ background: '#fff', borderRadius: 16, padding: '8px 16px', marginTop: 12 }}>
@@ -114,9 +109,9 @@ export default function HomePage() {
 
       <div style={{ background: '#fff', borderRadius: 16, padding: '4px 16px', marginTop: 12 }}>
         {[
-          ['/card', '我的手卡', '专属码 · 高清下载 · 使用说明'],
-          ['/wechat', '收款微信', wechat?.bound ? `已绑定 ${wechat.wxName} · 变更联系客服` : '未绑定（佣金无法分账）'],
-          ['/rules', '合作规则', '比例 · 分账 · 退款扣回说明'],
+          ['/distributor', '分佣身份', dist?.tier === 'l1' ? '一级 · 升级/申请进度' : dist?.tier === 'l2' ? '二级 · 升级进度' : '普通用户 · 申请成为分佣用户'],
+          ['/card', '我的手卡', '物料码锁客 · 邀请码发展下线'],
+          ['/rules', '合作规则', '角色比例 · 锁客期 · 分账说明'],
         ].map(([path, title, desc]) => (
           <div
             key={path}

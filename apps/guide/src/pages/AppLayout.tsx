@@ -24,7 +24,7 @@ export default function AppLayout() {
 
   const activeKey = tabs.some((t) => t.key === loc.pathname) ? loc.pathname : '/';
 
-  const hideTabBar = ['/withdrawals', '/rules', '/wechat'].includes(loc.pathname);
+  const hideTabBar = ['/withdrawals', '/rules', '/distributor'].includes(loc.pathname);
 
   return (
     <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', position: 'relative' }}>
@@ -49,7 +49,7 @@ export default function AppLayout() {
             }
           >
             {tabs.find((t) => t.key === loc.pathname)?.title ??
-              ({ '/rules': '合作规则', '/wechat': '绑定收款微信' } as any)[loc.pathname] ??
+              ({ '/rules': '合作规则', '/distributor': '分佣身份' } as any)[loc.pathname] ??
               ''}
           </NavBar>
         )}

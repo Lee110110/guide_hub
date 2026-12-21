@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { ConfigProvider, theme as antdTheme } from 'antd';
+import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import AppLayout from './pages/AppLayout';
 import LoginPage from './pages/Login';
@@ -17,6 +17,8 @@ import StatsGuidesPage from './pages/StatsGuides';
 import FeedbacksPage from './pages/Feedbacks';
 import AuditLogsPage from './pages/AuditLogs';
 import SettingsPage from './pages/Settings';
+import RolesPage from './pages/Roles';
+import ApplicationsPage from './pages/Applications';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -30,14 +32,7 @@ export default function App() {
     <ConfigProvider locale={zhCN}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route
-          path="/"
-          element={
-            <RequireAuth>
-              <AppLayout />
-            </RequireAuth>
-          }
-        >
+        <Route path="/" element={<RequireAuth><AppLayout /></RequireAuth>}>
           <Route index element={<OverviewPage />} />
           <Route path="guides" element={<GuidesPage />} />
           <Route path="guides/:id" element={<GuideDetailPage />} />
@@ -45,6 +40,8 @@ export default function App() {
           <Route path="users/:userId" element={<UserDetailPage />} />
           <Route path="attribution" element={<AttributionPage />} />
           <Route path="rules" element={<RulesPage />} />
+          <Route path="roles" element={<RolesPage />} />
+          <Route path="applications" element={<ApplicationsPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="after-sales" element={<AfterSalesPage />} />
           <Route path="commissions" element={<CommissionsPage />} />

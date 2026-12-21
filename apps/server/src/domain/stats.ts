@@ -164,6 +164,21 @@ export function perUserTable(db: DB, input: RangeInput) {
       name: u.name,
       openid: u.openid,
       inviteCode: u.invite_code,
+      materialCode: u.material_code,
+      tier: u.distributor_tier,
+      roleName: u.role_name,
+      // 下线人数：扫邀请码绑定的二级分佣用户（永久绑定）
+      downlineCount: (
+        db.prepare(
+          "SELECT COUNT(*) AS n FROM bindings WHERE inviter_user_id = ? AND binding_type = 'distributor'"
+        ).get(u.user_id) as any
+      ).n,
+      // 锁客人数：扫物料码建立锁客关系的普通买家（受锁客期约束）
+      buyerCount: (
+        db.prepare(
+          "SELECT COUNT(*) AS n FROM bindings WHERE inviter_user_id = ? AND binding_type = 'buyer'"
+        ).get(u.user_id) as any
+      ).n,
       inviteeCount: (
         db.prepare('SELECT COUNT(*) AS n FROM bindings WHERE inviter_user_id = ?').get(u.user_id) as any
       ).n,

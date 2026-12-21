@@ -128,10 +128,11 @@ export function markOrderFlag(
   return { ok: true };
 }
 
-export function listOrders(db: DB, opts: { userId?: string; from?: number; to?: number }): any[] {
+export function listOrders(db: DB, opts: { userId?: string; beneficiaryUserId?: string; from?: number; to?: number }): any[] {
   const cond: string[] = [];
   const params: unknown[] = [];
   if (opts.userId) { cond.push('o.user_id = ?'); params.push(opts.userId); }
+  if (opts.beneficiaryUserId) { cond.push('c.beneficiary_user_id = ?'); params.push(opts.beneficiaryUserId); }
   if (opts.from) { cond.push('o.paid_at >= ?'); params.push(opts.from); }
   if (opts.to) { cond.push('o.paid_at < ?'); params.push(opts.to); }
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';

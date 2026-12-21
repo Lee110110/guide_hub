@@ -55,7 +55,7 @@ export default function UsersPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="点击用户行进入详情页（邀请链/邀请码/分佣余额/佣金明细）。正式环境用户数据由听着游小程序注册后自动同步。"
+        message="点击用户行进入详情页（身份/双码/绑定关系/分佣余额/佣金明细）。邀请码用于发展二级下线（永久绑定），物料码用于锁客（受锁客期约束）。"
       />
       <Space style={{ marginBottom: 16 }}>
         <Input.Search
@@ -84,13 +84,30 @@ export default function UsersPage() {
             { title: '用户编号', dataIndex: 'userId', width: 120 },
             { title: '姓名', dataIndex: 'name', width: 80, render: (v) => v || '—' },
             {
+              title: '身份',
+              dataIndex: 'tier',
+              width: 90,
+              render: (t: string) =>
+                t === 'l1' ? <Tag color="gold">一级分佣</Tag> :
+                t === 'l2' ? <Tag color="cyan">二级分佣</Tag> :
+                <Tag>普通用户</Tag>,
+            },
+            { title: '角色', dataIndex: 'roleName', width: 100, render: (v) => v || '—' },
+            {
               title: '邀请码',
               dataIndex: 'inviteCode',
               width: 90,
               render: (v) => <Tag color="orange">{v}</Tag>,
             },
+            {
+              title: '物料码',
+              dataIndex: 'materialCode',
+              width: 90,
+              render: (v) => (v ? <Tag color="purple">{v}</Tag> : '—'),
+            },
             { title: 'openId', width: 100, render: (_, r) => (r.openid ? `${String(r.openid).slice(0, 6)}****` : '—') },
-            { title: '邀请人数', dataIndex: 'inviteeCount', width: 80 },
+            { title: '下线人数', dataIndex: 'downlineCount', width: 80 },
+            { title: '锁客人数', dataIndex: 'buyerCount', width: 80 },
             { title: '佣金条数', width: 80, render: (_, r) => totalComm(r) },
             {
               title: '资金池',

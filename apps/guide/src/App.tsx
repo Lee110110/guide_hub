@@ -7,7 +7,7 @@ import StatsPage from './pages/Stats';
 import OrdersPage from './pages/Orders';
 import RulesPage from './pages/Rules';
 import FeedbackPage from './pages/Feedback';
-import WeChatPage from './pages/WeChat';
+import DistributorPage from './pages/Distributor';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -30,10 +30,10 @@ export default function App() {
       >
         <Route index element={<HomePage />} />
         <Route path="card" element={<CardPage />} />
+        <Route path="distributor" element={<DistributorPage />} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="rules" element={<RulesPage />} />
-        <Route path="wechat" element={<WeChatPage />} />
         <Route path="feedback" element={<FeedbackPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
