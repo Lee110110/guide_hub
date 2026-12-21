@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Card, Table, Input, Tag, App as AntApp, Space, Alert } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Card, Table, Input, Tag, App as AntApp, Space, Alert, Select, Button } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { api, fen2yuan } from '../api';
 
-// 用户分佣列表（点击行跳详情页 /users/:userId）
+// 分佣用户列表（仅分佣用户；点击行跳详情页 /users/:userId）
 export default function UsersPage() {
   const [userId, setUserId] = useState<string>('');
   const [list, setList] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [searchLoading, setSearchLoading] = useState(false);
+  // 筛选：身份 / 合作状态 / 角色
+  const [fTier, setFTier] = useState<string | undefined>();
+  const [fStatus, setFStatus] = useState<string | undefined>();
+  const [fRole, setFRole] = useState<string | undefined>();
   const { message } = AntApp.useApp();
   const nav = useNavigate();
 
@@ -16,12 +21,15 @@ export default function UsersPage() {
     setListLoading(true);
     try {
       const rows = await api('GET', '/api/admin/stats/users?range=total');
+      // 仅展示分佣用户（普通用户不在列表中；仍可通过上方编号搜索进入详情）
       setList(
-        (rows ?? []).sort((a: any, b: any) => {
-          const aC = (a.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
-          const bC = (b.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
-          return bC - aC;
-        })
+        (rows ?? [])
+          .filter((r: any) => r.tier === 'l1' || r.tier === 'l2')
+          .sort((a: any, b: any) => {
+            const aC = (a.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
+            const bC = (b.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
+            return bC - aC;
+          })
       );
     } catch (e: any) {
       message.error(e.message);
@@ -32,6 +40,7 @@ export default function UsersPage() {
 
   useEffect(() => {
     loadList();
+    api('GET', '/api/admin/roles').then(setRoles).catch(() => {});
   }, []);
 
   const search = async () => {
@@ -47,6 +56,24 @@ export default function UsersPage() {
     }
   };
 
+  const filtered = useMemo(
+    () =>
+      list.filter(
+        (r) =>
+          (!fTier || r.tier === fTier) &&
+          (!fStatus || (r.cooperationStatus ?? 'active') === fStatus) &&
+          (!fRole || r.roleName === fRole)
+      ),
+    [list, fTier, fStatus, fRole]
+  );
+
+  const clearFilters = () => {
+    setFTier(undefined);
+    setFStatus(undefined);
+    setFRole(undefined);
+  };
+  const hasFilter = fTier || fStatus || fRole;
+
   const totalComm = (u: any) => (u.commissionCounts ?? []).reduce((s: number, c: any) => s + c.cnt, 0);
 
   return (
@@ -55,9 +82,9 @@ export default function UsersPage() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="点击用户行进入详情页（身份/双码/绑定关系/分佣余额/佣金明细）。邀请码用于发展二级下线（永久绑定），物料码用于锁客（受锁客期约束）。"
+        message="仅展示分佣用户（一级/二级）；点击行进入详情页。普通用户可通过上方编号搜索进入详情。邀请码用于发展二级下线（永久绑定），物料码用于锁客（受锁客期约束）。"
       />
-      <Space style={{ marginBottom: 16 }}>
+      <Space wrap style={{ marginBottom: 16 }}>
         <Input.Search
           placeholder="用户编号（如 u-zhang）"
           value={userId}
@@ -67,14 +94,47 @@ export default function UsersPage() {
           enterButton
           loading={searchLoading}
         />
+        <Select
+          allowClear
+          placeholder="身份"
+          style={{ width: 120 }}
+          value={fTier}
+          onChange={setFTier}
+          options={[
+            { label: '一级分佣', value: 'l1' },
+            { label: '二级分佣', value: 'l2' },
+          ]}
+        />
+        <Select
+          allowClear
+          placeholder="合作状态"
+          style={{ width: 120 }}
+          value={fStatus}
+          onChange={setFStatus}
+          options={[
+            { label: '合作中', value: 'active' },
+            { label: '暂停推广', value: 'paused' },
+            { label: '已终止', value: 'terminated' },
+          ]}
+        />
+        <Select
+          allowClear
+          placeholder="角色"
+          showSearch
+          style={{ width: 160 }}
+          value={fRole}
+          onChange={setFRole}
+          options={roles.map((r: any) => ({ label: r.role_name, value: r.role_name }))}
+        />
+        {hasFilter && <Button onClick={clearFilters}>重置</Button>}
       </Space>
 
-      <Card title={`用户列表（${list.length}）`} size="small">
+      <Card title={`分佣用户（${filtered.length}${hasFilter ? ` / 总 ${list.length}` : ''}）`} size="small">
         <Table
           size="small"
           rowKey="userId"
           loading={listLoading}
-          dataSource={list}
+          dataSource={filtered}
           pagination={{ pageSize: 15, showTotal: (t: number) => `共 ${t} 个用户` }}
           onRow={(r) => ({
             onClick: () => nav(`/users/${encodeURIComponent(r.userId)}`),
@@ -105,7 +165,7 @@ export default function UsersPage() {
               title: '工作台账号',
               dataIndex: 'accountUsername',
               width: 120,
-              render: (v: string) => v || <Tag>未开通</Tag>,
+              render: (v) => v || <Tag>未开通</Tag>,
             },
             { title: '角色', dataIndex: 'roleName', width: 100, render: (v) => v || '—' },
             {

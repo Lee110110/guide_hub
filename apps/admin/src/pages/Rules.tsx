@@ -33,14 +33,22 @@ export default function RulesPage() {
         scope: v.scope,
         description: v.description,
       };
-      setOpen(false);
+      let ruleId = editingId;
       if (editingId) {
         await api('PATCH', `/api/admin/rules/${editingId}`, body);
         message.success('规则已更新，绑定了该规则的角色新订单起生效');
       } else {
-        await api('POST', '/api/admin/rules', body);
-        message.success(`规则「${v.title}」已创建，可在列表中绑定给角色`);
+        const created = await api('POST', '/api/admin/rules', body);
+        ruleId = created.id;
       }
+      // 选择的角色 → 绑定该规则
+      if (v.roleNames?.length) {
+        await api('POST', `/api/admin/rules/${ruleId}/bind`, { roleNames: v.roleNames });
+        message.success(`规则「${v.title}」已创建并绑定到 ${v.roleNames.length} 个角色`);
+      } else if (!editingId) {
+        message.success(`规则「${v.title}」已创建（未绑定角色，可在列表中绑定）`);
+      }
+      setOpen(false);
       setEditingId(null);
       await load();
     } catch (e: any) {
@@ -54,7 +62,7 @@ export default function RulesPage() {
   const openCreate = () => {
     setEditingId(null);
     form.resetFields();
-    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, scope: ['base', 'membership'] });
+    form.setFieldsValue({ level1Percent: 7, level2Percent: 3, scope: ['base', 'membership'], roleNames: [] });
     setOpen(true);
   };
 
@@ -66,6 +74,7 @@ export default function RulesPage() {
       level2Percent: r.level2_bps / 100,
       scope: JSON.parse(r.scope || '[]'),
       description: r.description,
+      roleNames: (r.bound_roles || '').split(',').filter(Boolean),
     });
     setOpen(true);
   };
@@ -113,7 +122,7 @@ export default function RulesPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="规则 = 费率配置（标题、一级/二级分佣比例、计佣范围）。规则本身不直接生效——绑定给【角色管理】中的角色后，该角色下的用户按此比例计佣；同一条规则可复用于多个角色。修改比例后新订单生效，历史佣金不变。"
+        message="规则 = 费率配置（标题、一级/二级分佣比例、计佣范围）。规则绑定到角色后，该角色下的用户按此比例计佣；同一条规则可复用于多个角色（新建或编辑时选择，也可在列表中「绑定角色」）。修改比例后新订单生效，历史佣金不变。"
       />
       <Button type="primary" style={{ marginBottom: 12 }} onClick={openCreate}>
         新建规则
@@ -185,6 +194,13 @@ export default function RulesPage() {
           </Form.Item>
           <Form.Item name="description" label="说明">
             <Input placeholder="如：金牌身份专属费率" />
+          </Form.Item>
+          <Form.Item name="roleNames" label="绑定角色（可选，可多选；保存后即生效）">
+            <Select
+              mode="multiple"
+              placeholder="选择要绑定此规则的角色"
+              options={roles.map((r: any) => ({ value: r.role_name, label: r.role_name }))}
+            />
           </Form.Item>
         </Form>
       </Modal>
