@@ -3,6 +3,7 @@ import { Layout, Menu, Button, Modal, App as AntApp } from 'antd';
 import {
   DashboardOutlined,
   TeamOutlined,
+  IdcardOutlined,
   LinkOutlined,
   PercentageOutlined,
   ProfileOutlined,
@@ -31,7 +32,8 @@ export default function AppLayout() {
     { key: '/users', icon: <TeamOutlined />, label: '用户分佣' },
     { key: '/guides', icon: <TeamOutlined />, label: '导游物料管理' },
     { key: '/attribution', icon: <LinkOutlined />, label: '归属查询' },
-    { key: '/roles', icon: <PercentageOutlined />, label: '角色管理' },
+    { key: '/roles', icon: <IdcardOutlined />, label: '角色管理' },
+    { key: '/rules', icon: <PercentageOutlined />, label: '规则管理' },
     { key: '/applications', icon: <AuditOutlined />, label: '申请审批' },
     { key: '/orders', icon: <ProfileOutlined />, label: '订单与售后' },
     { key: '/after-sales', icon: <CustomerServiceOutlined />, label: '售后登记' },

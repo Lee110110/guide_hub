@@ -628,8 +628,8 @@ export function adminRouter(db: DB): express.Router {
 
   r.post('/roles', (req, res) => {
     const { roleName, tier, level1Bps, level2Bps, scope, description } = req.body ?? {};
-    if (!roleName || !tier || level1Bps === undefined || level2Bps === undefined) {
-      return fail(res, 400, 40001, '参数错误');
+    if (!roleName || !tier) {
+      return fail(res, 400, 40001, '参数错误（roleName 和 tier 必填，比例可创建后在规则管理中分配）');
     }
     try {
       ok(res, createRole(db, { roleName, tier, level1Bps, level2Bps, scope, description }));

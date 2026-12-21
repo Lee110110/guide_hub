@@ -25,7 +25,7 @@ export function getRole(db: DB, roleName: string): DistributorRole | null {
 }
 
 export function createRole(db: DB, input: {
-  roleName: string; tier: 'l1' | 'l2'; level1Bps: number; level2Bps: number;
+  roleName: string; tier: 'l1' | 'l2'; level1Bps?: number; level2Bps?: number;
   scope?: string[]; description?: string;
 }): DistributorRole {
   if (getRole(db, input.roleName)) throw new Error(`角色「${input.roleName}」已存在`);
@@ -33,17 +33,18 @@ export function createRole(db: DB, input: {
   db.prepare(
     `INSERT INTO distributor_roles (role_name, tier, level1_bps, level2_bps, scope, description, status, created_at, updated_at)
      VALUES (?,?,?,?,?,?, 'active', ?, ?)`
-  ).run(input.roleName, input.tier, input.level1Bps, input.level2Bps, scope, input.description ?? '', nowTs(), nowTs());
+  ).run(input.roleName, input.tier, input.level1Bps ?? 0, input.level2Bps ?? 0, scope, input.description ?? '', nowTs(), nowTs());
   return getRole(db, input.roleName)!;
 }
 
 export function updateRole(db: DB, roleName: string, patch: {
-  level1Bps?: number; level2Bps?: number; description?: string; status?: string;
+  level1Bps?: number; level2Bps?: number; scope?: string[]; description?: string; status?: string;
 }): void {
   const fields: string[] = [];
   const params: unknown[] = [];
   if (patch.level1Bps !== undefined) { fields.push('level1_bps = ?'); params.push(patch.level1Bps); }
   if (patch.level2Bps !== undefined) { fields.push('level2_bps = ?'); params.push(patch.level2Bps); }
+  if (patch.scope !== undefined) { fields.push('scope = ?'); params.push(JSON.stringify(patch.scope)); }
   if (patch.description !== undefined) { fields.push('description = ?'); params.push(patch.description); }
   if (patch.status !== undefined) { fields.push('status = ?'); params.push(patch.status); }
   if (fields.length) {
