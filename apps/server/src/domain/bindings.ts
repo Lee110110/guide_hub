@@ -179,9 +179,10 @@ export function bindDistributor(
     input.userId, owner.user_id, 'distributor', 'scan',
     `扫邀请码 ${input.inviteCode}，成为二级分佣用户`, nowTs(), nowTs(), nowTs()
   );
-  // 设置用户为二级
-  db.prepare("UPDATE users SET distributor_tier = 'l2' WHERE user_id = ? AND distributor_tier IS NULL")
-    .run(input.userId);
+  // 设置用户为二级 + 默认计佣角色（已有角色不覆盖）
+  db.prepare(
+    "UPDATE users SET distributor_tier = 'l2', role_name = COALESCE(role_name, 'l2_default') WHERE user_id = ? AND distributor_tier IS NULL"
+  ).run(input.userId);
   db.prepare("INSERT INTO binding_attempts (user_id, inviter_user_id, binding_type, result, detail, created_at) VALUES (?,?,?,?,?,?)")
     .run(input.userId, owner.user_id, 'distributor', 'created', `扫邀请码 ${input.inviteCode}，成为二级分佣用户`, nowTs());
   return { created: true };

@@ -27,7 +27,7 @@ import {
 } from '../domain/commissions.js';
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
-import { createRole, updateRole, deleteRole, reviewApplication } from '../domain/distributors.js';
+import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole } from '../domain/distributors.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -231,6 +231,23 @@ export function adminRouter(db: DB): express.Router {
       .prepare('SELECT * FROM distributor_applications WHERE user_id = ? ORDER BY id DESC LIMIT 10')
       .all(u.user_id);
     ok(res, { user: u, stats, buyerBinding, distributorBinding, downlines, commissions, applications });
+  });
+
+  // 分配/变更计佣角色（新订单起生效，历史佣金不变）
+  r.patch('/users/:userId/role', (req, res) => {
+    const roleName = String(req.body?.roleName ?? '');
+    if (!roleName) return fail(res, 400, 40001, '缺少 roleName');
+    const before = getUser(db, String(req.params.userId));
+    try {
+      const u = assignUserRole(db, String(req.params.userId), roleName);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'user.role', String(req.params.userId), {
+        from: before?.role_name ?? null,
+        to: roleName,
+      });
+      ok(res, u);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
   });
 
   // ---------- 归属查询与留痕修正 ----------

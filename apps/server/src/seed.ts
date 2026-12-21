@@ -41,11 +41,11 @@ function fullSeed(db: DB): void {
   ensureUser(db, { userId: 'u-c', name: '王强', openid: 'oMock_c', ts: now - 28 * DAY });
 
   // A 是一级（直接设 tier）
-  db.prepare("UPDATE users SET distributor_tier = 'l1', role_name = 'l1_gold' WHERE user_id = 'u-a'");
+  db.prepare("UPDATE users SET distributor_tier = 'l1', role_name = 'l1_gold' WHERE user_id = 'u-a'").run();
   // B 扫 A 的邀请码 → 成为二级
   const a = db.prepare('SELECT invite_code FROM users WHERE user_id = ?').get('u-a') as any;
   bindDistributor(db, { userId: 'u-b', inviteCode: a.invite_code });
-  db.prepare("UPDATE users SET role_name = 'l2_default' WHERE user_id = 'u-b'");
+  db.prepare("UPDATE users SET role_name = 'l2_default' WHERE user_id = 'u-b'").run();
 
   // C 扫 B 的物料码 → 建立购买归属
   const b = db.prepare('SELECT material_code FROM users WHERE user_id = ?').get('u-b') as any;

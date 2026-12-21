@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Table, Tag, Descriptions, Button, App as AntApp, Space } from 'antd';
+import { Card, Table, Tag, Descriptions, Button, App as AntApp, Space, Select, Popconfirm } from 'antd';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, fen2yuan, ts2str, COMMISSION_STATUS } from '../api';
 
@@ -14,27 +14,50 @@ export default function UserDetailPage() {
   const nav = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [roleInput, setRoleInput] = useState<string | undefined>();
+  const [savingRole, setSavingRole] = useState(false);
   const { message } = AntApp.useApp();
 
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await api('GET', `/api/admin/users/${encodeURIComponent(userId!)}`);
+      setData(r);
+      setRoleInput(r.user?.role_name ?? undefined);
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      try {
-        const r = await api('GET', `/api/admin/users/${encodeURIComponent(userId!)}`);
-        setData(r);
-      } catch (e: any) {
-        message.error(e.message);
-      } finally {
-        setLoading(false);
-      }
-    };
     load();
+    api('GET', '/api/admin/roles').then(setRoles).catch(() => {});
   }, [userId]);
+
+  const saveRole = async () => {
+    if (!roleInput) return message.warning('请选择角色');
+    setSavingRole(true);
+    try {
+      await api('PATCH', `/api/admin/users/${encodeURIComponent(userId!)}/role`, { roleName: roleInput });
+      message.success('角色已更新，新订单起按新比例计佣');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setSavingRole(false);
+    }
+  };
 
   if (loading) return <div>加载中…</div>;
   if (!data) return <div>未找到用户</div>;
 
   const tier = TIER_TEXT[data.user.distributor_tier];
+  // 可选角色：启用中 + 层级与用户身份一致
+  const selectableRoles = roles.filter(
+    (r: any) => r.status === 'active' && r.tier === data.user.distributor_tier
+  );
 
   return (
     <div>
@@ -69,6 +92,44 @@ export default function UserDetailPage() {
             }
           </Descriptions.Item>
         </Descriptions>
+      </Card>
+
+      <Card title="计佣角色分配" size="small" style={{ marginTop: 16 }}>
+        {data.user.distributor_tier ? (
+          <Space wrap>
+            <Select
+              style={{ width: 260 }}
+              placeholder="选择角色"
+              value={roleInput}
+              onChange={setRoleInput}
+              options={selectableRoles.map((r: any) => ({
+                value: r.role_name,
+                label: `${r.role_name}（一级 ${(r.level1_bps / 100).toFixed(0)}% / 二级 ${(r.level2_bps / 100).toFixed(0)}%，${r.status === 'active' ? '启用' : '停用'}）`,
+              }))}
+            />
+            <Popconfirm
+              title={`确认将角色变更为「${roleInput ?? ''}」？`}
+              description="变更后新订单按新角色比例计佣，已产生的佣金不变。"
+              onConfirm={saveRole}
+              disabled={!roleInput || roleInput === data.user.role_name}
+            >
+              <Button
+                type="primary"
+                loading={savingRole}
+                disabled={!roleInput || roleInput === data.user.role_name}
+              >
+                保存角色
+              </Button>
+            </Popconfirm>
+            <span style={{ color: '#999', fontSize: 12 }}>
+              仅可选启用中、层级与用户身份（{tier ? tier.text : '—'}）一致的角色
+            </span>
+          </Space>
+        ) : (
+          <span style={{ color: '#999', fontSize: 13 }}>
+            普通用户无计佣角色——需用户申请并审批通过成为分佣用户后，才可分配角色。
+          </span>
+        )}
       </Card>
 
       <Card title="绑定关系" size="small" style={{ marginTop: 16 }}>

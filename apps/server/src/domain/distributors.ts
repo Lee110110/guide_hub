@@ -79,6 +79,23 @@ export function getRatesForRole(db: DB, roleName: string | null, orderType?: str
   };
 }
 
+/** 管理员给分佣用户分配/变更计佣角色（新订单起按新角色比例计佣，历史佣金不变） */
+export function assignUserRole(db: DB, userId: string, roleName: string): any {
+  const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as any;
+  if (!user) throw new Error('用户不存在');
+  if (!user.distributor_tier) throw new Error('该用户是普通用户，无计佣角色；需先通过申请成为分佣用户');
+  const role = getRole(db, roleName);
+  if (!role) throw new Error(`角色「${roleName}」不存在`);
+  if (role.status !== 'active') throw new Error(`角色「${roleName}」已停用，不可分配`);
+  if (role.tier !== user.distributor_tier) {
+    throw new Error(
+      `角色层级（${role.tier === 'l1' ? '一级' : '二级'}）与用户身份（${user.distributor_tier === 'l1' ? '一级' : '二级'}）不一致`
+    );
+  }
+  db.prepare('UPDATE users SET role_name = ? WHERE user_id = ?').run(roleName, userId);
+  return db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId);
+}
+
 // ---------- 申请 / 审批 ----------
 
 export function createApplication(db: DB, input: {
