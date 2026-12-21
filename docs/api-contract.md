@@ -1,13 +1,15 @@
-# guide-hub API 契约（v1）
+# guide-hub API 契约（v2）
 
+> 版本：v2.0（2026-12-21，分佣用户统一模型 + 角色/规则 + 双码体系）
 > Base URL：开发环境 `http://localhost:7100`。所有响应统一 `{ code, message, data }`，`code !== 0` 为失败。
 > 金额单位一律为**分**（整数）；时间戳为毫秒。
 
 ## 通用约定
 
-- 认证方式：`Authorization: Bearer <token>`（admin / guide），或 `X-Api-Key`（integration）。
-- 角色说明：`operator` 运营 / `finance` 财务 / `admin` 全部。标记 [财务] 的接口仅 finance、admin 可用。
-- 状态枚举见附录。日期口径：今日/近7日按北京时间（UTC+8）切天。
+- 认证：`Authorization: Bearer <token>`（admin / guide[工作台]），或 `X-Api-Key`（integration）。
+- 后台角色：`operator` 运营 / `finance` 财务 / `admin` 全部。标记 [财务] 的接口仅 finance、admin 可用。
+- 佣金解析链：`用户 → distributor_roles.role_name → rule_id → commission_rules`（角色或规则停用/未绑定/范围不匹配 → 不计佣）。
+- 日期口径：今日/近7日按北京时间（UTC+8）切天。
 
 ---
 
@@ -17,105 +19,118 @@
 - `POST /auth/login` `{username, password}` → `{token, role, displayName}`
 - `GET /me` → 当前用户
 
-### 导游档案
-- `GET /guides?status=&q=` → 列表（含各资金池余额、状态）。q 匹配编号/展示名/手机号
-- `POST /guides` `{displayName, phone, scenicAreas[], operatorName?, username?, platformUserId?, note?}` → `{guide, accountUsername, initialPassword, code}` — **初始密码仅此一次返回**
-- `GET /guides/:id` → `{guide, account, card, balances, statusHistory, cooperationNotes}`
-- `PATCH /guides/:id` `{displayName?, phone?, scenicAreas?, operatorName?, note?}` → 详情（note 追加合作记录）
-- `POST /guides/:id/status` `{to: active|paused|terminated, reason, allowWithdrawal?}` → 详情（状态流转：active↔paused、→terminated 终态）
-- `POST /guides/:id/reset-password` → `{username, initialPassword}`
-- `PATCH /guides/:id/account` `{platformUserId}` → 关联用户编号（工作台数据源）
-- `GET /guides/:id/qrcode.png` → 专属码 PNG 图片
-- `GET /guides/:id/stats?range=today|last7|total|custom&from=&to=` → 单导游统计
+### 分佣用户
+- `GET /users` → 用户列表（含 tier/role_name/cooperation_status/material_code/invite_code）
+- `GET /users/:userId` → `{user, stats, buyerBinding, distributorBinding, downlines, commissions, applications, account, statusHistory}`
+- `PATCH /users/:userId/role` `{roleName}` → 分配/变更角色（角色须启用；无层级限制；新订单起生效）
+- `POST /users/:userId/account` `{username?}` → 开通工作台账号 `{account, initialPassword}`（**初始密码仅此一次返回**；登录名默认手机号）
+- `POST /users/:userId/account/reset-password` → `{username, initialPassword}`
+- `PATCH /users/:userId/account` `{status: enabled|disabled}` → 启停登录（停用仅不能登录，不影响计佣）
+- `POST /users/:userId/cooperation-status` `{to: active|paused|terminated, reason}` → 合作状态变更（原因必填；active↔paused、→terminated 终态；暂停/终止后新订单不计佣）
 
-### 归属查询与留痕修正
-- `POST /bindings` `{userId, guideId, reason}` → `{created, binding}` — 仅允许补录未绑定用户，已有绑定一律拒绝并留痕
-- `GET /attribution?guideId=|userId=|orderNo=|visitorId=` → `{binding, attempts[], order?, commission?, bindings?, scanSummary?, scanEvents?}`
-  - `visitorId`：返回该访客**注册前全部扫码记录**（scanEvents：时间/导游码/导游）及其已建立的绑定——争议处理时核"这个访客扫过谁的码"
+### 角色（身份实体）
+- `GET /roles` → 角色列表（JOIN 规则：`rule_title`/`level1_bps`/`level2_bps`）
+- `POST /roles` `{roleName, description?, ruleId?}` → 新建角色（无层级、无比例）
+- `PATCH /roles/:roleName` `{description?, ruleId?, status?}` → 编辑/绑定规则
+- `DELETE /roles/:roleName` → 删除（被用户使用时拒绝）
 
-### 收益规则
-- `GET /rules` → 版本列表（含 `status` active/inactive、`level1_bps`/`level2_bps`）
-- `POST /rules` `{level1Bps, level2Bps, waitingDays, scope[], note?, effectiveFrom?, status?}` → 新版本
-  - `status`：`active` 生效 / `inactive` 停用（默认 active）。**多规则并行生效**：按订单商品类型匹配 scope，同范围取 effective_from 最新
-- `PATCH /rules/:id` → 编辑（比例/等待期/范围/说明/生效时间/状态）
-- `DELETE /rules/:id` → 删除（某范围的最后一条生效规则不可删）
+### 规则（费率实体）
+- `GET /rules` → 规则列表（含 `bound_roles` 逗号分隔）
+- `POST /rules` `{title, level1Bps, level2Bps, scope[]?, description?}` → 新建规则（标题唯一）
+- `PATCH /rules/:id` `{title?, level1Bps?, level2Bps?, scope[]?, description?, status?}` → 编辑/启停
+- `DELETE /rules/:id` → 删除（被角色绑定时拒绝）
+- `POST /rules/:id/bind` `{roleNames: string[]}` → 绑定到角色（覆盖所选角色的原绑定）
 
-### 全局设置（系统配置）
-- `GET /settings` → `{ lockInDays, lock_in_days, ... }`
-- `PUT /settings/lock-in-days` `{ value: "90" | "permanent" }` → 全局锁客期（独立于规则版本，全局统一）
+### 申请审批
+- `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份）
+- `POST /applications/:id/approve` `{note?}` → 通过（升为一级 + 默认角色 l1_default）
+- `POST /applications/:id/reject` `{note?}` → 拒绝
+
+### 归属查询与绑定管理
+- `POST /bindings` `{userId, inviterUserId, reason}` → 留痕补录（仅未绑定用户；已有绑定拒绝并留痕）
+- `GET /attribution?userId=|orderNo=|visitorId=` → 归属链与扫码依据
+- `POST /bindings/unbind-distributor` `{userId}` → 管理员解除 L2→L1 分销关系（永久关系仅此入口）
+- `POST /bindings/clean-expired` → 清理过期 buyer 绑定（亦可自动触发）
+
+### 全局设置
+- `GET /settings` → `{lockInDays, upgradeOrderThreshold, ...}`
+- `PUT /settings/lock_in_days` `{value: "90" | "permanent"}`
+- `PUT /settings/upgrade_order_threshold` `{value: "500"}`
 
 ### 订单与售后
-- `GET /orders?guideId=&from=&to=&status=` — status: all/pending_settle/settled/frozen/revoked/pending_deduct/unattributed/refunded
-- `GET /orders/:orderNo` → `{order, commission, binding, guide, afterSales[]}`（`guide` 为归属导游档案：编号/展示名/状态）
+- `GET /orders?userId=&from=&to=` → 订单列表
+- `GET /orders/:orderNo` → 订单详情（佣金、归属、售后）
 - `PATCH /orders/:orderNo` `{flag: benefit_opened|channel_settled|listening_started}` — 手工补条件位
 - `POST /after-sales` `{orderNo, type: full|partial, refundFen?, reason}` → **登记即冻结涉单佣金**
 - `PATCH /after-sales/:id/complete` `{refundFen}` → 退款完成：整单佣金撤销、订单不计有效成交
 - `PATCH /after-sales/:id/cancel` → 取消退款申请：校验后解冻
-- `GET /after-sales?status=&guideId=`
+- `GET /after-sales?status=`
 
 ### 佣金与分账 [财务]
-- `GET /commissions?guideId=` → 佣金流水（所有变动事件）
-- `POST /settlement/run` `{guideId?}` → 手动结算扫描 `{settled}`（发起待分账指令 + 确认分账中结果）
-- `POST /commissions/:id/share-retry` — 分账失败/结果不明的人工重试（指令幂等键不变，微信侧不重复分账）
+- `GET /commissions?userId=` → 佣金流水（所有变动事件）
+- `POST /settlement/run` `{userId?}` → 手动结算扫描（发起待分账指令 + 确认分账中结果）
+- `POST /commissions/:id/share-retry` → 分账失败/结果不明的人工重试
 - `POST /commissions/:id/risk-freeze` `{reason}` / `POST /commissions/:id/risk-unfreeze` `{reason}`
-> 分账模式无提现：佣金经微信支付分账自动到导游零钱；已分账退款走分账回退，回退失败形成待抵扣追缴
 
 ### 统计与导出
-- `GET /stats/overview?range=today|last7|total|custom&from=&to=` → 全平台指标（口径见需求文档第 7 节）
-- `GET /stats/guides?range=&from=&to=` → 按导游列表统计（口径与导游端一致）
+- `GET /stats/overview?range=today|last7|total|custom&from=&to=` → 全平台指标
+- `GET /stats/users?range=` → 按用户列表统计（`tier`/`roleName`/`cooperationStatus`/`accountUsername`/`downlineCount`/`buyerCount`）
 - `GET /stats/daily-visitors?days=14` → 每日扫码访客趋势
-- `GET /export/orders.csv?guideId=&range=&from=&to=` [财务]
-- `GET /export/commissions.csv?guideId=` [财务]
-
-### 用户分佣查询
-- `GET /users` → 全部用户列表
-- `GET /users/:userId` → `{user, stats, chain, invitees, commissions}`
+- `GET /export/orders.csv?range=` [财务] · `GET /export/commissions.csv?userId=` [财务]
 
 ### 反馈与审计
-- `GET /feedbacks` | `PATCH /feedbacks/:id` `{reply?, resolve?}`
+- `GET /feedbacks`（行含 `user_id`）| `PATCH /feedbacks/:id` `{reply?, resolve?}`
 - `GET /audit-logs` → 操作留痕
 - `GET /card-config` → 手卡链接前缀与模板版本
 
-## 二、导游端 /api/guide（仅本人数据，A10）
+## 二、分佣工作台 /api/guide（仅本人数据）
 
-- `POST /auth/login` `{username, password}` → `{token, mustChangePassword, guideNo, displayName}`
+- `POST /auth/login` `{username, password}` → `{token, mustChangePassword, userId, displayName}`（workbench_accounts）
 - `POST /auth/change-password` `{oldPassword, newPassword}`
-- `GET /me` → `{guideNo, displayName, status, operatorName}`
-- `GET /me/wallet` → `{balances{pendingSettleFen,sharingFen,sharedFen,frozenFen,pendingDeductFen}, todayValidDeals, totalValidDeals}`
-- `GET /me/stats?range=today|last7|total`
-- `GET /me/card` → `{code, url, guideNo, displayName}` | `GET /me/card/qrcode.png`
-- `GET /me/orders?range=today|last7|total` → 匿名订单佣金列表（含 expectedSettleAt、refundFen、noCommissionReason）
-- `GET /me/rules` → 当前合作规则（比例、等待期、规则文本）
-- `POST /me/feedbacks` `{category, content, orderNo?, withdrawalId?}` | `GET /me/feedbacks`
+- `GET /me` → `{userId, displayName, status, distributorTier, roleName, materialCode, inviteCode, hasOpenid}`
+- `GET /me/wallet` → `{balances{...}, todayValidDeals, totalValidDeals}`
+- `GET /me/stats?range=today|last7|total` → 推广数据（扫码/注册/绑定/支付/有效成交/收听/退款）
+- `GET /me/card` → `{userId, displayName, materialCode, materialUrl, inviteCode, inviteUrl, distributorTier}`（双码）
+- `GET /me/card/qrcode.png?code=material|invite&token=` → 二维码 PNG（img 标签用 ?token=）
+- `GET /me/distributor` → `{tier, roleName, ruleTitle, level1Bps, level2Bps, totalOrders, upgradeThreshold, pendingApplication}`（身份+升级进度）
+- `POST /me/apply-l1` `{reason?}` → 普通用户申请一级
+- `POST /me/apply-upgrade` `{reason?}` → 二级申请升级（达阈值）
+- `GET /me/applications` → 申请记录
+- `GET /me/upline` → `{upline: {userId, name, roleName} | null}`
+- `GET /me/orders?range=today|last7|total` → 佣金订单（含 expectedSettleAt、noCommissionReason）
+- `GET /me/rules` → 当前角色绑定规则的说明（比例、锁客期、规则文本）
+- `GET /me/feedbacks` | `POST /me/feedbacks` `{category, content, orderNo?}`
 
 ## 三、听着游对接 /api/integration（X-Api-Key）
 
 | 端点 | 时机 | 说明 |
 |---|---|---|
-| `POST /scan` `{code, visitorId, ts?}` | 扫导游码进入小程序 | 记原始扫码事件（统计去重口径用） |
-| `POST /bind` `{userId, visitorId?, guideCode?}` | 注册成功 | 正式建立邀请关系；已有绑定按首次归属保留 |
-| `POST /user-registered` `{userId, visitorId?, ts?}` | 注册成功（注册作为独立指标） | 幂等（一人一次）；按已有绑定/访客首次扫码归属导游，与扫码、绑定分开统计 |
-| `POST /order-paid` `{orderNo, transactionId, userId, orderType, goodsName?, scenicName?, paidFen, channel?, paidAt?, benefitOpened?, channelSettled?}` | 支付成功回调 | 幂等；落订单快照并计佣；**transactionId 为微信支付订单号（分账指令必填）** |
-| `POST /order-benefit-opened` `{orderNo}` | 权益开通 | 触发结算评估 |
-| `POST /order-channel-settled` `{orderNo}` | 支付渠道结算确认 | 触发结算评估 |
-| `POST /order-listen-started` `{orderNo}` | 购买后首次收听 | 推荐质量口径 |
-| `POST /order-refund` `{orderNo, type, refundFen, reason}` | 退款成功回调 | 登记并完成：冻结+整单佣金撤销+扣回/待抵扣 |
-| `GET /order/:orderNo` | 归属核对 | 查询该订单的归属与佣金 |
+| `POST /scan` `{code, visitorId, codeType: material\|invite, ts?}` | 扫码进入 | 记原始扫码事件（区分双码） |
+| `POST /bind` `{userId, materialCode, visitorId?}` | 扫物料码 | 建立购买归属（锁客期内计佣；已有归属按首次保留） |
+| `POST /distributor-bind` `{userId, inviteCode}` | 扫邀请码 | 成为该一级的二级（永久；仅一级的邀请码有效） |
+| `POST /user-registered` `{userId, visitorId?, openid?, ts?}` | 注册成功 | 幂等；**openid 为分账接收方必需** |
+| `POST /order-paid` `{orderNo, transactionId, userId, orderType, goodsName?, scenicName?, paidFen, channel?, paidAt?, benefitOpened?, channelSettled?}` | 支付回调 | 幂等；落快照并按角色规则计佣；**transactionId 为分账指令必填** |
+| `POST /order-benefit-opened` / `order-channel-settled` / `order-listen-started` `{orderNo}` | 各标记事件 | 触发结算评估/推荐质量口径 |
+| `POST /order-refund` `{orderNo, type, refundFen, reason}` | 退款成功 | 冻结+整单撤销+分账回退 |
+| `GET /order/:orderNo` | 归属核对 | 订单归属与佣金 |
 
 ## 附录：状态枚举
 
 | 域 | 枚举 |
 |---|---|
-| 导游合作状态 | `active` 开通 / `paused` 暂停新增推广 / `terminated` 终止（终态） |
-| 佣金状态 | `pending_settle` / `sharing` / `shared` / `share_failed` / `frozen` / `revoked` / `pending_deduct`（同前）；**一单最多两条**（-L1/-L2） |
-| 规则状态 | `active` 生效 / `inactive` 停用 |
-| 佣金流水类型 | `created` / `share_requested` 发起分账 / `share_succeeded` / `share_failed` / `share_retry` / `frozen` / `unfrozen` / `revoked` / `return_requested` 发起回退 / `return_succeeded` / `return_failed` / `deducted` |
-| 售后状态 | `processing` 处理中 / `completed` 已完成 / `cancelled` 已取消 |
+| 用户身份 | `null` 普通用户 / `l1` 一级 / `l2` 二级 |
+| 合作状态 | `active` / `paused` 暂停推广（新订单不计佣）/ `terminated` 终态 |
+| 工作台账号 | `enabled` / `disabled` |
+| 绑定类型 | `buyer` 购买归属（锁客期）/ `distributor` 分销关系（永久） |
+| 角色/规则状态 | `active` / `inactive` |
+| 申请 | `pending` / `approved` / `rejected`；类型 `new`（直接申请一级）/ `upgrade`（二级升级） |
+| 佣金状态 | `pending_settle` 待结算 / `sharing` 分账中 / `shared` 已分账 / `share_failed` 分账失败 / `frozen` 冻结 / `revoked` 已撤销 / `pending_deduct` 待抵扣 |
+| 售后状态 | `processing` / `completed` / `cancelled` |
 | 商品类型 | `base` 单景区导览 / `membership` 全国会员 / `theme` 主题讲解 |
 
 ## mock 分账适配器约定（演示/验收用）
 
-订单号包含以下控制符时，mock 分账适配器返回对应结果；接微信支付分账后移除：
-- `[ps-fail]` 发起分账失败（仅失败一次，人工重试后恢复——演示重试语义）
-- `[ps-unknown]` 分账结果不明（停在分账中，查询不解决）
-- `[rf]` 分账回退失败（已分账退款时形成待抵扣追缴）
+订单号包含控制符时 mock 适配器返回对应结果；接微信支付分账后移除：
+- `[ps-fail]` 发起分账失败（仅失败一次，重试恢复）
+- `[ps-unknown]` 分账结果不明（停在分账中）
+- `[rf]` 分账回退失败（形成待抵扣追缴）
