@@ -1,5 +1,6 @@
 -- 听着游 · 分佣体系（申请制三级身份 + 角色 + 物料码）— 数据库结构
 -- 金额单位一律为「分」（整数）；所有状态变更必须新增流水，不修改历史。
+-- 系统只维护「分佣用户」一个主体：工作台账号、合作状态、物料全部挂在用户上。
 
 -- 后台账号
 CREATE TABLE IF NOT EXISTS admin_users (
@@ -11,51 +12,6 @@ CREATE TABLE IF NOT EXISTS admin_users (
   created_at INTEGER NOT NULL
 );
 
--- 导游档案（运营物料管理；与分佣资格解耦）
-CREATE TABLE IF NOT EXISTS guides (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_no TEXT NOT NULL UNIQUE,
-  display_name TEXT NOT NULL,
-  phone TEXT NOT NULL DEFAULT '',
-  scenic_areas TEXT NOT NULL DEFAULT '[]',
-  operator_name TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'active',
-  cooperation_notes TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS guide_accounts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL UNIQUE REFERENCES guides(id),
-  username TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
-  platform_user_id TEXT,
-  must_change_password INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'enabled',
-  last_login_at INTEGER,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS guide_status_history (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL,
-  from_status TEXT,
-  to_status TEXT NOT NULL,
-  reason TEXT NOT NULL DEFAULT '',
-  operator TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS guide_cards (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL UNIQUE REFERENCES guides(id),
-  code TEXT NOT NULL UNIQUE,
-  template_version TEXT NOT NULL DEFAULT 'v1',
-  created_at INTEGER NOT NULL,
-  disabled_at INTEGER
-);
-
 -- ---------- 分佣体系 ----------
 
 -- 用户（注册即有；openid 为分账接收方；分佣身份由 distributor_tier 决定）
@@ -63,15 +19,40 @@ CREATE TABLE IF NOT EXISTS users (
   user_id TEXT PRIMARY KEY,                        -- 听着游用户内部编号
   openid TEXT,                                     -- 小程序 openId（分账接收方）
   name TEXT,                                       -- 姓名（分账实名校验，可空）
+  phone TEXT,                                      -- 联系手机号
   invite_code TEXT NOT NULL UNIQUE,                -- 邀请码（仅一级用户用于招募二级）
   material_code TEXT UNIQUE,                       -- 物料码（每个分佣用户一个，购买归因用）
   distributor_tier TEXT,                           -- null(普通) | 'l1'(一级) | 'l2'(二级)
   role_name TEXT,                                  -- 角色（决定 L1/L2 比例；null = 默认角色）
+  cooperation_status TEXT NOT NULL DEFAULT 'active', -- active | paused | terminated（暂停/终止后新订单不计佣）
   registered_at INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_users_material_code ON users(material_code);
 CREATE INDEX IF NOT EXISTS idx_users_tier ON users(distributor_tier);
+
+-- 工作台账号（H5 登录；直接挂用户，一个用户一个账号）
+CREATE TABLE IF NOT EXISTS workbench_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL UNIQUE REFERENCES users(user_id),
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'enabled',          -- enabled | disabled（停用后无法登录）
+  last_login_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+-- 用户合作状态历史（开通/暂停/恢复/终止留痕）
+CREATE TABLE IF NOT EXISTS user_status_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  operator TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
 
 -- 分佣角色（自定义角色名 → L1/L2 比例）
 CREATE TABLE IF NOT EXISTS distributor_roles (
@@ -249,7 +230,7 @@ CREATE TABLE IF NOT EXISTS after_sales (
 
 CREATE TABLE IF NOT EXISTS feedbacks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  guide_id INTEGER NOT NULL,
+  user_id TEXT,                                    -- 提交者（分佣用户）
   category TEXT NOT NULL,
   content TEXT NOT NULL,
   order_no TEXT NOT NULL DEFAULT '',

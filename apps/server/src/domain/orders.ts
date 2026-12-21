@@ -42,6 +42,8 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
     noCommissionReason = '无购买归属（未扫物料码或已过期）';
   } else if (!chain.owner.distributor_tier) {
     noCommissionReason = '归属人非分佣用户';
+  } else if ((chain.owner.cooperation_status ?? 'active') !== 'active') {
+    noCommissionReason = `归属人合作已${chain.owner.cooperation_status === 'paused' ? '暂停' : '终止'}`;
   } else {
     const rates = getRatesForRole(db, chain.owner.role_name, input.orderType);
     if (!rates) {
@@ -84,8 +86,8 @@ export function onOrderPaid(db: DB, input: OrderPaidInput): {
         })
       );
 
-      // L2 佣金：归归属人的上级（上级也是分佣用户且有匹配规则时）
-      if (chain.upline && chain.upline.distributor_tier) {
+      // L2 佣金：归归属人的上级（上级是分佣用户、合作正常且有匹配规则时）
+      if (chain.upline && chain.upline.distributor_tier && (chain.upline.cooperation_status ?? 'active') === 'active') {
         const uplineRates = getRatesForRole(db, chain.upline.role_name, input.orderType);
         if (uplineRates) {
           commissions.push(

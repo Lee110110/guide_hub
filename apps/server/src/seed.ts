@@ -1,12 +1,11 @@
-// 种子数据
+// 种子数据（分佣用户统一模型：账号/状态挂用户）
 import fs from 'node:fs';
 import { openDb, type DB } from './db.js';
 import { config } from './config.js';
 import { hashPassword } from './auth.js';
-import { createGuide } from './domain/guides.js';
-import { ensureUser } from './domain/bindings.js';
-import { bindBuyer, bindDistributor, recordScan, recordRegistration } from './domain/bindings.js';
+import { ensureUser, bindBuyer, bindDistributor } from './domain/bindings.js';
 import { createRole } from './domain/distributors.js';
+import { createAccount } from './domain/accounts.js';
 import { onOrderPaid } from './domain/orders.js';
 import { runSettlementScan } from './domain/commissions.js';
 import { setSetting } from './domain/settings.js';
@@ -39,6 +38,8 @@ function fullSeed(db: DB): void {
   ensureUser(db, { userId: 'u-a', name: '张伟', openid: 'oMock_a', ts: now - 30 * DAY });
   ensureUser(db, { userId: 'u-b', name: '李婷', openid: 'oMock_b', ts: now - 29 * DAY });
   ensureUser(db, { userId: 'u-c', name: '王强', openid: 'oMock_c', ts: now - 28 * DAY });
+  db.prepare("UPDATE users SET phone = '13800000001' WHERE user_id = 'u-a'").run();
+  db.prepare("UPDATE users SET phone = '13800000002' WHERE user_id = 'u-b'").run();
 
   // A 是一级（直接设 tier）
   db.prepare("UPDATE users SET distributor_tier = 'l1', role_name = 'l1_gold' WHERE user_id = 'u-a'").run();
@@ -51,12 +52,17 @@ function fullSeed(db: DB): void {
   const b = db.prepare('SELECT material_code FROM users WHERE user_id = ?').get('u-b') as any;
   bindBuyer(db, { userId: 'u-c', materialCode: b.material_code });
 
+  // 工作台账号（A/B 可登录 H5 工作台）
+  createAccount(db, { userId: 'u-a', username: '13800000001', initialPassword: 'hp5uuhh78u', mustChangePassword: false });
+  createAccount(db, { userId: 'u-b', username: '13800000002', initialPassword: 'lt123456', mustChangePassword: false });
+
   // 订单：C 购买 → B 拿 L1（5%），A 拿 L2（5% 金牌角色的 L2）
   onOrderPaid(db, { orderNo: 'DEMO-1', transactionId: 'TX1', userId: 'u-c', orderType: 'base', goodsName: '故宫导览', paidFen: 1000, paidAt: now - 20 * DAY, benefitOpened: true, channelSettled: true });
   runSettlementScan(db, undefined, 'seed');
 
   console.log('—— 演示账号 ——');
-  console.log('admin/admin123  finance/finance123  operator/operator123');
+  console.log('后台: admin/admin123  finance/finance123  operator/operator123');
+  console.log('工作台: 13800000001/hp5uuhh78u（张伟·一级金牌）  13800000002/lt123456（李婷·二级）');
   console.log('用户: u-a(一级金牌) u-b(二级) u-c(普通)');
   console.log('角色: l1_gold(10%+5%) l1_default(7%+3%) l2_default(5%+2%)');
 }

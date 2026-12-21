@@ -19,7 +19,7 @@ export default function CardPage() {
       const dataUrl = await toPng(ref.current, { pixelRatio: 2 });
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `听着游手卡-${card.guideNo}-${kind === 'material' ? '物料码' : '邀请码'}.png`;
+      a.download = `听着游手卡-${card.userId}-${kind === 'material' ? '物料码' : '邀请码'}.png`;
       a.click();
     } catch {
       Toast.show('下载失败，可长按二维码保存');
@@ -68,7 +68,7 @@ export default function CardPage() {
         </div>
         <div style={{ fontSize: 22, fontWeight: 800, marginTop: 6 }}>{card.displayName}</div>
         <div style={{ fontSize: 12, color: '#999', marginTop: 2 }}>
-          {card.guideNo} · {isInvite ? '邀请码' : '专属物料码'} {code}
+          {card.userId} · {isInvite ? '邀请码' : '专属物料码'} {code}
         </div>
         <div style={{ margin: '16px auto', display: 'inline-block', background: '#fff', padding: 12, borderRadius: 16 }}>
           <img src={qrUrl(kind)} width={200} height={200} alt={isInvite ? '邀请码' : '物料码'} />

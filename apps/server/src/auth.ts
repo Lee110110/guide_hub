@@ -13,8 +13,8 @@ export interface AdminClaims {
 
 export interface GuideClaims {
   kind: 'guide';
-  sub: number; // guide_accounts.id
-  guideId: number;
+  sub: number; // workbench_accounts.id
+  userId: string; // 关联的分佣用户
   username: string;
 }
 
@@ -58,7 +58,7 @@ export function authMiddleware(db: DB): express.RequestHandler {
         if (row) req.adminAuth = claims as AdminClaims;
       } else if (claims.kind === 'guide') {
         const row = db
-          .prepare('SELECT id, status FROM guide_accounts WHERE id = ?')
+          .prepare('SELECT id, status FROM workbench_accounts WHERE id = ?')
           .get((claims as GuideClaims).sub);
         if (row && (row as any).status === 'enabled') req.guideAuth = claims as GuideClaims;
       }

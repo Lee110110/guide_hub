@@ -167,6 +167,10 @@ export function perUserTable(db: DB, input: RangeInput) {
       materialCode: u.material_code,
       tier: u.distributor_tier,
       roleName: u.role_name,
+      cooperationStatus: u.cooperation_status ?? 'active',
+      accountUsername: (
+        db.prepare('SELECT username FROM workbench_accounts WHERE user_id = ?').get(u.user_id) as any
+      )?.username ?? null,
       // 下线人数：扫邀请码绑定的二级分佣用户（永久绑定）
       downlineCount: (
         db.prepare(

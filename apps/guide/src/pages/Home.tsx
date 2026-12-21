@@ -68,7 +68,7 @@ export default function HomePage() {
       <div style={{ background: 'linear-gradient(135deg,#ff7a2f,#ff9a52)', borderRadius: 16, padding: 20, color: '#fff' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 13, opacity: 0.9 }}>{me?.guideNo} · {me?.displayName}</div>
+            <div style={{ fontSize: 13, opacity: 0.9 }}>{me?.userId} · {me?.displayName}</div>
             <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>
               {me?.status === 'active' ? '合作中' : me?.status === 'paused' ? '暂停新增推广' : '合作已终止'}
             </div>

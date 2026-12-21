@@ -29,8 +29,7 @@ export default function AppLayout() {
 
   const menus = [
     { key: '/', icon: <DashboardOutlined />, label: '概览' },
-    { key: '/users', icon: <TeamOutlined />, label: '用户分佣' },
-    { key: '/guides', icon: <TeamOutlined />, label: '导游物料管理' },
+    { key: '/users', icon: <TeamOutlined />, label: '分佣用户' },
     { key: '/attribution', icon: <LinkOutlined />, label: '归属查询' },
     { key: '/roles', icon: <IdcardOutlined />, label: '角色管理' },
     { key: '/rules', icon: <PercentageOutlined />, label: '规则管理' },
@@ -64,11 +63,11 @@ export default function AppLayout() {
         style={{ borderRight: '1px solid #f0f0f0' }}
       >
         <div style={{ height: 48, margin: 12, fontWeight: 700, fontSize: 15, textAlign: 'center' }}>
-          {collapsed ? '导' : '导游合作管理'}
+          {collapsed ? '佣' : '分佣管理'}
         </div>
         <Menu
           mode="inline"
-          selectedKeys={[loc.pathname === '/guides' && loc.state ? '/guides' : loc.pathname]}
+          selectedKeys={[loc.pathname]}
           items={menus}
           onClick={(e) => nav(e.key)}
         />
@@ -85,7 +84,7 @@ export default function AppLayout() {
             height: 56,
           }}
         >
-          <span style={{ color: '#999', fontSize: 13 }}>听着游 · 导游定向合作 · 运营管理后台</span>
+          <span style={{ color: '#999', fontSize: 13 }}>听着游 · 分佣管理 · 运营管理后台</span>
           <Button
             type="text"
             icon={<LogoutOutlined />}

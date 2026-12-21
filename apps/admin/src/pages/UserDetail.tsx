@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Table, Tag, Descriptions, Button, App as AntApp, Space, Select, Popconfirm } from 'antd';
+import { Card, Table, Tag, Descriptions, Button, App as AntApp, Space, Select, Popconfirm, Input } from 'antd';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, fen2yuan, ts2str, COMMISSION_STATUS } from '../api';
 
@@ -17,7 +17,9 @@ export default function UserDetailPage() {
   const [roles, setRoles] = useState<any[]>([]);
   const [roleInput, setRoleInput] = useState<string | undefined>();
   const [savingRole, setSavingRole] = useState(false);
-  const { message } = AntApp.useApp();
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const { message, modal } = AntApp.useApp();
 
   const load = async () => {
     setLoading(true);
@@ -35,6 +37,110 @@ export default function UserDetailPage() {
     load();
     api('GET', '/api/admin/roles').then(setRoles).catch(() => {});
   }, [userId]);
+
+  // ---- 工作台账号 ----
+  const openCreateAccount = () => {
+    let username = '';
+    modal.confirm({
+      title: `为「${data.user.name || data.user.user_id}」开通工作台账号？`,
+      content: (
+        <div style={{ marginTop: 8 }}>
+          <Input
+            placeholder={`登录名（默认手机号${data.user.phone ? ` ${data.user.phone}` : '，无手机号则用编号'}）`}
+            onChange={(e) => (username = e.target.value)}
+          />
+          <div style={{ color: '#999', fontSize: 12, marginTop: 8 }}>初始密码将自动生成并仅本次展示。</div>
+        </div>
+      ),
+      okText: '开通',
+      onOk: async () => {
+        setCreatingAccount(true);
+        try {
+          const r = await api('POST', `/api/admin/users/${encodeURIComponent(userId!)}/account`, {
+            username: username || undefined,
+          });
+          modal.success({
+            title: '工作台账号已开通',
+            content: (
+              <div>
+                <p>登录名：<b>{r.account.username}</b></p>
+                <p>初始密码：<b style={{ color: '#fa541c' }}>{r.initialPassword}</b>（仅本次展示，请告知用户）</p>
+              </div>
+            ),
+          });
+          load();
+        } catch (e: any) {
+          message.error(e.message);
+          throw e;
+        } finally {
+          setCreatingAccount(false);
+        }
+      },
+    });
+  };
+
+  const resetPassword = async () => {
+    setResetting(true);
+    try {
+      const r = await api('POST', `/api/admin/users/${encodeURIComponent(userId!)}/account/reset-password`, {});
+      modal.success({
+        title: '密码已重置',
+        content: (
+          <div>
+            <p>登录名：<b>{r.username}</b></p>
+            <p>新密码：<b style={{ color: '#fa541c' }}>{r.initialPassword}</b>（仅本次展示，请告知用户）</p>
+          </div>
+        ),
+      });
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const toggleAccount = async () => {
+    const to = data.account.status === 'enabled' ? 'disabled' : 'enabled';
+    try {
+      await api('PATCH', `/api/admin/users/${encodeURIComponent(userId!)}/account`, { status: to });
+      message.success(to === 'enabled' ? '已启用登录' : '已停用登录');
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    }
+  };
+
+  // ---- 合作状态 ----
+  const openStatusChange = (to: 'active' | 'paused' | 'terminated') => {
+    let reason = '';
+    modal.confirm({
+      title: to === 'paused' ? '暂停该用户的推广？' : to === 'active' ? '恢复该用户的合作？' : '终止与该用户的合作？',
+      content: (
+        <div style={{ marginTop: 8 }}>
+          <Input placeholder="变更原因（必填）" onChange={(e) => (reason = e.target.value)} />
+          {to === 'terminated' && (
+            <div style={{ color: '#ff4d4f', fontSize: 12, marginTop: 8 }}>终止为终态，不可恢复；历史佣金正常结算。</div>
+          )}
+        </div>
+      ),
+      okText: to === 'active' ? '恢复' : to === 'paused' ? '暂停' : '终止',
+      okButtonProps: to === 'active' ? undefined : { danger: true },
+      onOk: async () => {
+        if (!reason.trim()) {
+          message.warning('请填写变更原因');
+          throw new Error('原因必填');
+        }
+        try {
+          await api('POST', `/api/admin/users/${encodeURIComponent(userId!)}/cooperation-status`, { to, reason: reason.trim() });
+          message.success('状态已变更');
+          load();
+        } catch (e: any) {
+          message.error(e.message);
+          throw e;
+        }
+      },
+    });
+  };
 
   const saveRole = async () => {
     if (!roleInput) return message.warning('请选择角色');
@@ -129,6 +235,82 @@ export default function UserDetailPage() {
           <span style={{ color: '#999', fontSize: 13 }}>
             普通用户无计佣角色——需用户申请并审批通过成为分佣用户后，才可分配角色。
           </span>
+        )}
+      </Card>
+
+      <Card title="工作台账号" size="small" style={{ marginTop: 16 }}>
+        {data.account ? (
+          <Space wrap>
+            <Descriptions bordered size="small" column={3} style={{ flex: 1 }}>
+              <Descriptions.Item label="登录名">{data.account.username}</Descriptions.Item>
+              <Descriptions.Item label="状态">
+                {data.account.status === 'enabled' ? <Tag color="green">启用</Tag> : <Tag color="red">停用</Tag>}
+              </Descriptions.Item>
+              <Descriptions.Item label="最近登录">{ts2str(data.account.last_login_at)}</Descriptions.Item>
+            </Descriptions>
+            <Button onClick={() => resetPassword()} loading={resetting}>重置密码</Button>
+            <Button
+              onClick={() => toggleAccount()}
+              danger={data.account.status === 'enabled'}
+            >
+              {data.account.status === 'enabled' ? '停用登录' : '启用登录'}
+            </Button>
+          </Space>
+        ) : (
+          <Space wrap>
+            <Button type="primary" loading={creatingAccount} onClick={openCreateAccount}>
+              开通工作台账号
+            </Button>
+            <span style={{ color: '#999', fontSize: 12 }}>
+              开通后用户可用账号密码登录 H5 工作台（钱包/手卡/申请/反馈）。登录名默认用手机号，初始密码仅创建时展示一次。
+            </span>
+          </Space>
+        )}
+      </Card>
+
+      <Card title="合作状态" size="small" style={{ marginTop: 16 }}
+        extra={
+          data.user.cooperation_status === 'active' ? <Tag color="green">合作中</Tag> :
+          data.user.cooperation_status === 'paused' ? <Tag color="orange">暂停推广</Tag> :
+          <Tag color="red">已终止</Tag>
+        }
+      >
+        <Space wrap>
+          {data.user.cooperation_status !== 'terminated' && (
+            <>
+              {data.user.cooperation_status === 'active' && (
+                <Button danger onClick={() => openStatusChange('paused')}>暂停推广</Button>
+              )}
+              {data.user.cooperation_status === 'paused' && (
+                <Button type="primary" onClick={() => openStatusChange('active')}>恢复合作</Button>
+              )}
+              <Button danger onClick={() => openStatusChange('terminated')}>终止合作</Button>
+            </>
+          )}
+          {data.user.cooperation_status === 'terminated' && (
+            <span style={{ color: '#999', fontSize: 12 }}>终止为终态，不可恢复。历史佣金正常结算。</span>
+          )}
+        </Space>
+        <div style={{ color: '#999', fontSize: 12, marginTop: 8 }}>
+          暂停/终止后新订单不计佣（订单记录「归属人合作已暂停/终止」），已产生的佣金正常结算。
+        </div>
+        {data.statusHistory?.length > 0 && (
+          <Table
+            style={{ marginTop: 12 }}
+            size="small"
+            rowKey="id"
+            dataSource={data.statusHistory}
+            pagination={false}
+            columns={[
+              { title: '时间', render: (_: any, r: any) => ts2str(r.created_at), width: 150 },
+              {
+                title: '变更', width: 140,
+                render: (_: any, r: any) => `${r.from_status ?? '开通'} → ${r.to_status}`,
+              },
+              { title: '原因', dataIndex: 'reason', ellipsis: true },
+              { title: '操作人', dataIndex: 'operator', width: 100 },
+            ]}
+          />
         )}
       </Card>
 

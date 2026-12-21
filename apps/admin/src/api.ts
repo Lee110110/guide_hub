@@ -78,9 +78,9 @@ export const COMMISSION_STATUS: Record<string, { text: string; color: string }> 
   pending_deduct: { text: '待抵扣', color: 'purple' },
 };
 
-export const GUIDE_STATUS: Record<string, { text: string; color: string }> = {
+export const COOPERATION_STATUS: Record<string, { text: string; color: string }> = {
   active: { text: '合作中', color: 'green' },
-  paused: { text: '暂停新增推广', color: 'orange' },
+  paused: { text: '暂停推广', color: 'orange' },
   terminated: { text: '已终止', color: 'default' },
 };
 

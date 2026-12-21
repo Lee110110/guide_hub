@@ -71,8 +71,8 @@ export default function LoginPage() {
   return (
     <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', padding: 24 }}>
       <div style={{ marginTop: 48, textAlign: 'center' }}>
-        <div style={{ fontSize: 24, fontWeight: 700 }}>听着游 · 导游工作台</div>
-        <div style={{ color: '#999', marginTop: 8, fontSize: 13 }}>合作导游专用 · 仅本人数据</div>
+        <div style={{ fontSize: 24, fontWeight: 700 }}>听着游 · 分佣工作台</div>
+        <div style={{ color: '#999', marginTop: 8, fontSize: 13 }}>分佣用户专用 · 仅本人数据</div>
       </div>
       <div style={{ marginTop: 48, background: '#fff', borderRadius: 16, padding: 24 }}>
         {!changing ? (

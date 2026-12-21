@@ -5,15 +5,12 @@ import type { DB } from '../db.js';
 import { requireAdmin, ok, fail, verifyPassword, signAdmin, hashPassword } from '../auth.js';
 import { logAudit, getBalance } from '../db.js';
 import {
-  listGuides,
-  createGuide,
-  guideDetail,
-  changeGuideStatus,
-  updateGuide,
-  resetGuidePassword,
-  setGuidePlatformUserId,
-  getGuide,
-} from '../domain/guides.js';
+  createAccount,
+  resetAccountPassword,
+  setAccountStatus,
+  changeUserStatus,
+  listStatusHistory,
+} from '../domain/accounts.js';
 import { attributionQuery, ensureUser, getUser, unbindDistributor, cleanExpiredBindings } from '../domain/bindings.js';
 import { listOrders, markOrderFlag } from '../domain/orders.js';
 import { registerAfterSale, completeAfterSale, cancelAfterSale, listAfterSales } from '../domain/afterSales.js';
@@ -76,142 +73,72 @@ export function adminRouter(db: DB): express.Router {
     ok(res, u);
   });
 
-  // ---------- 导游档案 ----------
-  r.get('/guides', (req, res) => {
-    ok(res, listGuides(db, { status: req.query.status as string, q: req.query.q as string }));
-  });
+  // ---------- 分佣用户：工作台账号 + 合作状态 ----------
 
-  const createGuideSchema = z.object({
-    displayName: z.string().min(1),
-    phone: z.string().min(1),
-    scenicAreas: z.array(z.string()).optional(),
-    operatorName: z.string().optional(),
-    username: z.string().optional(),
-    platformUserId: z.string().optional(),
-    note: z.string().optional(),
-  });
-  r.post('/guides', (req, res) => {
-    const parsed = createGuideSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误');
+  // 开通工作台账号（一个用户一个账号；初始密码仅本次返回）
+  r.post('/users/:userId/account', (req, res) => {
     try {
-      const out = createGuide(db, parsed.data, req.adminAuth!.username);
-      if (parsed.data.platformUserId) ensureUser(db, { userId: parsed.data.platformUserId });
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.create', out.guide.guide_no, {
-        code: out.code,
+      const out = createAccount(db, {
+        userId: String(req.params.userId),
+        username: req.body?.username,
+        initialPassword: req.body?.initialPassword,
       });
-      ok(res, { ...out, initialPassword: out.initialPassword }); // 初始密码仅本次返回
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'account.create', String(req.params.userId), {
+        username: out.account.username,
+      });
+      const { password_hash, ...account } = out.account as any;
+      ok(res, { account, initialPassword: out.initialPassword });
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
   });
 
-  r.get('/guides/:id', (req, res) => {
+  // 重置密码（新密码仅本次返回）
+  r.post('/users/:userId/account/reset-password', (req, res) => {
     try {
-      ok(res, guideDetail(db, Number(req.params.id)));
-    } catch (e: any) {
-      fail(res, 404, 40401, e.message);
-    }
-  });
-
-  r.patch('/guides/:id', (req, res) => {
-    try {
-      const b = req.body ?? {};
-      const g = updateGuide(db, Number(req.params.id), {
-        display_name: b.displayName ?? b.display_name,
-        phone: b.phone,
-        scenic_areas: b.scenicAreas ?? b.scenic_areas,
-        operator_name: b.operatorName ?? b.operator_name,
-        note: b.note,
-      });
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.update', g.guide_no, req.body);
-      ok(res, guideDetail(db, g.id));
-    } catch (e: any) {
-      fail(res, 400, 40002, e.message);
-    }
-  });
-
-  const statusSchema = z.object({
-    to: z.enum(['active', 'paused', 'terminated']),
-    reason: z.string().min(1),
-    allowWithdrawal: z.boolean().optional(),
-  });
-  r.post('/guides/:id/status', (req, res) => {
-    const parsed = statusSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return fail(res, 400, 40001, '参数错误：需指定状态与原因');
-    try {
-      const g = changeGuideStatus(
-        db,
-        Number(req.params.id),
-        parsed.data.to,
-        parsed.data.reason,
-        req.adminAuth!.username,
-        parsed.data.allowWithdrawal
-      );
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, `guide.status.${parsed.data.to}`, g.guide_no, {
-        reason: parsed.data.reason,
-      });
-      ok(res, guideDetail(db, g.id));
-    } catch (e: any) {
-      fail(res, 400, 40002, e.message);
-    }
-  });
-
-  r.post('/guides/:id/reset-password', (req, res) => {
-    try {
-      const out = resetGuidePassword(db, Number(req.params.id), req.adminAuth!.username);
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.reset_password', String(req.params.id), {});
+      const out = resetAccountPassword(db, String(req.params.userId));
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'account.reset_password', String(req.params.userId), {});
       ok(res, out);
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
   });
 
-  r.patch('/guides/:id/account', (req, res) => {
-    const { platformUserId } = req.body ?? {};
+  // 启用/停用登录（停用后无法登录工作台，不影响计佣）
+  r.patch('/users/:userId/account', (req, res) => {
+    const status = req.body?.status;
+    if (status !== 'enabled' && status !== 'disabled') {
+      return fail(res, 400, 40001, 'status 须为 enabled 或 disabled');
+    }
     try {
-      setGuidePlatformUserId(db, Number(req.params.id), platformUserId ?? null);
-      if (platformUserId) ensureUser(db, { userId: String(platformUserId) });
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'guide.bind_platform_user', String(req.params.id), {
-        platformUserId,
-      });
-      ok(res, guideDetail(db, Number(req.params.id)));
+      const acc = setAccountStatus(db, String(req.params.userId), status);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, `account.${status}`, String(req.params.userId), {});
+      ok(res, acc);
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }
   });
 
-
-  r.get('/guides/:id/qrcode.png', async (req, res) => {
-    // img 标签无法携带 Authorization 头，仅此 PNG 端点允许 ?token= 传递令牌
-    if (!req.adminAuth && typeof req.query.token === 'string') {
-      try {
-        const claims = jwt.verify(String(req.query.token), config.jwtSecret) as any;
-        if (claims?.kind === 'admin') req.adminAuth = claims;
-      } catch {
-        /* 无效令牌 */
-      }
+  // 合作状态变更（暂停/终止后新订单不计佣，历史佣金不动）
+  const statusSchema = z.object({
+    to: z.enum(['active', 'paused', 'terminated']),
+    reason: z.string().min(1),
+  });
+  r.post('/users/:userId/cooperation-status', (req, res) => {
+    const parsed = statusSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return fail(res, 400, 40001, '参数错误：需指定状态与原因');
+    try {
+      changeUserStatus(db, String(req.params.userId), parsed.data.to, parsed.data.reason, req.adminAuth!.username);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, `user.status.${parsed.data.to}`, String(req.params.userId), {
+        reason: parsed.data.reason,
+      });
+      ok(res, getUser(db, String(req.params.userId)));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
     }
-    if (!req.adminAuth) return fail(res, 401, 40100, '未登录或登录已过期');
-    const card = db
-      .prepare('SELECT * FROM guide_cards WHERE guide_id = ? AND disabled_at IS NULL')
-      .get(Number(req.params.id)) as any;
-    if (!card) return fail(res, 404, 40401, '专属码未生成');
-    const buf = await QRCode.toBuffer(`${config.cardLinkPrefix}?g=${card.code}`, { width: 840, margin: 2 });
-    res.type('image/png').send(buf);
   });
 
-  r.get('/guides/:id/stats', (req, res) => {
-    const acc = db.prepare('SELECT platform_user_id FROM guide_accounts WHERE guide_id = ?').get(Number(req.params.id)) as any;
-    if (!acc?.platform_user_id) return ok(res, { range: 'today', unlinked: true });
-    const range = resolveRange({
-      range: (req.query.range as any) ?? 'today',
-      from: req.query.from ? Number(req.query.from) : undefined,
-      to: req.query.to ? Number(req.query.to) : undefined,
-    });
-    ok(res, userStats(db, acc.platform_user_id, { range: range.label as any, from: range.from, to: range.to }));
-  });
-
-  // ---------- 用户分佣查询（新增） ----------
+  // ---------- 用户分佣查询 ----------
   r.get('/users', (req, res) => {
     ok(res, db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 500').all());
   });
@@ -230,7 +157,11 @@ export function adminRouter(db: DB): express.Router {
     const applications = db
       .prepare('SELECT * FROM distributor_applications WHERE user_id = ? ORDER BY id DESC LIMIT 10')
       .all(u.user_id);
-    ok(res, { user: u, stats, buyerBinding, distributorBinding, downlines, commissions, applications });
+    const account = db
+      .prepare('SELECT id, user_id, username, must_change_password, status, last_login_at, created_at FROM workbench_accounts WHERE user_id = ?')
+      .get(u.user_id) ?? null;
+    const statusHistory = listStatusHistory(db, u.user_id);
+    ok(res, { user: u, stats, buyerBinding, distributorBinding, downlines, commissions, applications, account, statusHistory });
   });
 
   // 分配/变更计佣角色（新订单起生效，历史佣金不变）
@@ -542,8 +473,6 @@ export function adminRouter(db: DB): express.Router {
       'orders.csv',
       [
         ['order_no', '订单号'],
-        ['guide_no', '导游编号'],
-        ['guide_name', '导游'],
         ['user_id', '用户内部编号'],
         ['order_type', '商品类型'],
         ['goods_name', '商品'],
@@ -569,7 +498,7 @@ export function adminRouter(db: DB): express.Router {
       [
         ['id', '流水号'],
         ['created_at', '时间'],
-        ['guide_id', '导游ID'],
+        ['beneficiary_user_id', '受益用户'],
         ['order_no', '订单号'],
         ['type', '类型'],
         ['amount_fen', '金额(分)'],

@@ -28,7 +28,7 @@ export default function AttributionPage() {
       if (r.created) {
         message.success('已补录归属');
       } else {
-        message.warning(`该用户已有绑定（${r.binding?.guide_no}），按首次归属保留，本次仅留痕`);
+        message.warning(`该用户已有绑定（归属人 ${r.binding?.inviter_user_id ?? '—'}），按首次归属保留，本次仅留痕`);
       }
       bindForm.resetFields();
     } catch (e: any) {
@@ -38,7 +38,7 @@ export default function AttributionPage() {
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-      <Card title="归属查询（按用户 / 访客 / 订单 / 导游）" size="small">
+      <Card title="归属查询（按用户 / 访客 / 订单）" size="small">
         <Form form={form} layout="vertical" onFinish={search}>
           <Form.Item name="userId" label="用户内部编号">
             <Input placeholder="如 u-001" />

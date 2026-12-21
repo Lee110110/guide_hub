@@ -4,8 +4,6 @@ import zhCN from 'antd/locale/zh_CN';
 import AppLayout from './pages/AppLayout';
 import LoginPage from './pages/Login';
 import OverviewPage from './pages/Overview';
-import GuidesPage from './pages/Guides';
-import GuideDetailPage from './pages/GuideDetail';
 import UsersPage from './pages/Users';
 import UserDetailPage from './pages/UserDetail';
 import AttributionPage from './pages/Attribution';
@@ -34,8 +32,6 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<RequireAuth><AppLayout /></RequireAuth>}>
           <Route index element={<OverviewPage />} />
-          <Route path="guides" element={<GuidesPage />} />
-          <Route path="guides/:id" element={<GuideDetailPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="users/:userId" element={<UserDetailPage />} />
           <Route path="attribution" element={<AttributionPage />} />

@@ -92,6 +92,21 @@ export default function UsersPage() {
                 t === 'l2' ? <Tag color="cyan">二级分佣</Tag> :
                 <Tag>普通用户</Tag>,
             },
+            {
+              title: '合作状态',
+              dataIndex: 'cooperationStatus',
+              width: 90,
+              render: (s: string) =>
+                s === 'active' ? <Tag color="green">合作中</Tag> :
+                s === 'paused' ? <Tag color="orange">暂停推广</Tag> :
+                <Tag color="red">已终止</Tag>,
+            },
+            {
+              title: '工作台账号',
+              dataIndex: 'accountUsername',
+              width: 120,
+              render: (v: string) => v || <Tag>未开通</Tag>,
+            },
             { title: '角色', dataIndex: 'roleName', width: 100, render: (v) => v || '—' },
             {
               title: '邀请码',
