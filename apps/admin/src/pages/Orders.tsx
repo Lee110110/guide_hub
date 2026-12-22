@@ -1,25 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Table, Tag, Modal, Descriptions, Button, Select, Space, App as AntApp } from 'antd';
+import { Table, Tag, Modal, Descriptions, Select, Space } from 'antd';
 import { api, fen2yuan, ts2str, ORDER_TYPE_TEXT, COMMISSION_STATUS } from '../api';
 
 export default function OrdersPage() {
   const [rows, setRows] = useState<any[]>([]);
   const [status, setStatus] = useState<string>('all');
   const [detail, setDetail] = useState<any>(null);
-  const { message } = AntApp.useApp();
 
   const load = async () => setRows(await api('GET', `/api/admin/orders?status=${status}`));
   useEffect(() => {
     load();
   }, [status]);
-
-  const markFlag = async (orderNo: string, flag: string) => {
-    await api('PATCH', `/api/admin/orders/${orderNo}`, { flag });
-    message.success('已更新');
-    const d = await api('GET', `/api/admin/orders/${orderNo}`);
-    setDetail(d);
-    load();
-  };
 
   return (
     <div>
@@ -73,20 +64,20 @@ export default function OrdersPage() {
         title={detail ? `订单 ${detail.order_no}` : ''}
         destroyOnClose
       >
-        {detail && <OrderDetail orderNo={detail.order_no} onMark={markFlag} />}
+        {detail && <OrderDetail orderNo={detail.order_no} />}
       </Modal>
     </div>
   );
 }
 
-function OrderDetail({ orderNo, onMark }: { orderNo: string; onMark: (o: string, f: string) => void }) {
+function OrderDetail({ orderNo }: { orderNo: string }) {
   const [data, setData] = useState<any>(null);
   useEffect(() => {
     api('GET', `/api/admin/orders/${orderNo}`).then(setData);
   }, [orderNo]);
   if (!data) return null;
   const o = data.order;
-  const c = data.commission;
+  const c = (data.commissions ?? [])[0];
   return (
     <div>
       <Descriptions bordered size="small" column={2}>
@@ -127,11 +118,10 @@ function OrderDetail({ orderNo, onMark }: { orderNo: string; onMark: (o: string,
         </div>
       )}
 
-      <Space style={{ marginTop: 12 }}>
-        {!o.benefit_opened && <Button size="small" onClick={() => onMark(o.order_no, 'benefit_opened')}>标记权益已开通</Button>}
-        {!o.channel_settled && <Button size="small" onClick={() => onMark(o.order_no, 'channel_settled')}>标记渠道已结算</Button>}
-        {!o.listening_started && <Button size="small" onClick={() => onMark(o.order_no, 'listening_started')}>标记已开始收听</Button>}
-      </Space>
+      <div style={{ marginTop: 12, color: '#999', fontSize: 12, lineHeight: 1.7 }}>
+        权益开通 / 渠道结算 / 开始收听为听着游侧上报的事实事件（幂等，可重发），是佣金分账的前置条件——
+        缺任一项佣金停在「待结算」不发款。如状态缺失，请通知听着游侧补发对应事件，勿人工改写。
+      </div>
     </div>
   );
 }

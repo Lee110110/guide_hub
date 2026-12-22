@@ -60,7 +60,6 @@
 ### 订单与售后
 - `GET /orders?userId=&from=&to=` → 订单列表
 - `GET /orders/:orderNo` → 订单详情（佣金、归属、售后）
-- `PATCH /orders/:orderNo` `{flag: benefit_opened|channel_settled|listening_started}` — 手工补条件位
 - `POST /after-sales` `{orderNo, type: full|partial, refundFen?, reason}` → **登记即冻结涉单佣金**
 - `PATCH /after-sales/:id/complete` `{refundFen}` → 退款完成：整单佣金撤销、订单不计有效成交
 - `PATCH /after-sales/:id/cancel` → 取消退款申请：校验后解冻

@@ -12,7 +12,7 @@ import {
   listStatusHistory,
 } from '../domain/accounts.js';
 import { attributionQuery, ensureUser, getUser, unbindDistributor, cleanExpiredBindings } from '../domain/bindings.js';
-import { listOrders, markOrderFlag } from '../domain/orders.js';
+import { listOrders } from '../domain/orders.js';
 import { registerAfterSale, completeAfterSale, cancelAfterSale, listAfterSales } from '../domain/afterSales.js';
 import {
   runSettlementScan,
@@ -216,18 +216,6 @@ export function adminRouter(db: DB): express.Router {
     const binding = db.prepare('SELECT * FROM bindings WHERE user_id = ?').get(order.user_id) ?? null;
     const afterSales = db.prepare('SELECT * FROM after_sales WHERE order_no = ? ORDER BY id DESC').all(req.params.orderNo);
     ok(res, { order, commissions, binding, afterSales });
-  });
-
-  r.patch('/orders/:orderNo', (req, res) => {
-    const { flag } = req.body ?? {};
-    if (!['benefit_opened', 'channel_settled', 'listening_started'].includes(flag)) {
-      return fail(res, 400, 40001, '不支持的字段');
-    }
-    try {
-      ok(res, markOrderFlag(db, req.params.orderNo, flag));
-    } catch (e: any) {
-      fail(res, 400, 40002, e.message);
-    }
   });
 
   const afterSaleSchema = z.object({
