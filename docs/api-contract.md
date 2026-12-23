@@ -55,7 +55,9 @@
 - `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份；driver 类型含 applicant_name/phone/material_code/promoter）
 - `POST /applications/:id/approve` `{note?}` → 通过：
   - new/upgrade：升为一级 + 默认角色 l1_default
-  - **driver（司机领卡）**：创建司机用户（`c-` 前缀 userId、tier=l2、role=l2_default、material_code=卡码）+ 卡 claimed + 工作台账号 +（promoter 为一级 userId 时）建立分销关系；响应含 `user_id`、`material_code`、`driverAccount {username, initialPassword}`（**初始密码仅本次返回**）
+  - **driver（注册登记）**：创建二级用户（`c-` 前缀 userId、tier=l2、role=l2_default）+ 工作台账号；响应含 `user_id`、`code_type`、`material_code`、`driverAccount {username, initialPassword}`（**初始密码仅本次返回**）
+    - `code_type=material`（兑换码/预印物料卡）：`material_code` = 卡码（卡 claimed 关联到新用户）；（promoter 为一级 userId 时）建立分销关系
+    - `code_type=invite`（一级邀请码）：`material_code` = 邀请码；新用户自动建立分销关系挂到邀请码主人（一级）名下；自己的物料码自动生成
 - `POST /applications/:id/reject` `{note?}` → 拒绝
 
 ### 归属查询与绑定管理
@@ -115,8 +117,9 @@
 ## 三、公开接口 /api/public（免登录）
 
 - `POST /sms-code` `{phone}` → 发送短信验证码（6 位，10 分钟有效，60 秒冷却；mock 模式响应含 `mockCode` 便于联调；`SMS_MODE=provider` 接短信服务商）
-- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记卡 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
-  - 校验：短信验证码（一次性，验证后失效）、用户名≥2 字、11 位手机号、兑换码存在且未关联/未作废、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
+- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
+  - `materialCode` 为**兑换码或邀请码**（自动识别 `code_type`：命中 material_cards = 兑换码；否则为一级用户的邀请码）
+  - 校验：短信验证码（一次性，验证后失效）、用户名≥2 字、11 位手机号、兑换码存在且未关联/未作废（或邀请码存在且主人为一级）、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
 - `GET /follow-qr?token=<followToken>` → `{bound: false, mode: 'mock'|'wechat', qrUrl}` 关注服务号二维码（已关注返回 `{bound: true}`）
 - `GET /apply-status?token=<followToken>` → `{status, openidBound}`（H5 轮询用）
 - `GET /mock-follow-qr.png?token=`（mock 模式：模拟关注二维码 PNG）
@@ -130,7 +133,7 @@
 |---|---|---|
 | `POST /scan` `{code, visitorId, codeType: material\|invite, ts?}` | 扫码进入 | 记原始扫码事件（区分双码） |
 | `POST /bind` `{userId, materialCode, visitorId?}` | 扫物料码 | 建立购买归属（锁客期内计佣；已有归属按首次保留；**不能绑定自己的物料码**——同 userId 或同手机号） |
-| `POST /distributor-bind` `{userId, inviteCode}` | 扫邀请码 | 成为该一级的二级（永久；仅一级的邀请码有效） |
+| ~~`POST /distributor-bind`~~ | — | **已下线**：一级拉二级只能走地推员 H5 注册申请 + 审批（`/api/public/apply-card` 填邀请码），不存在扫码即时成为二级 |
 | `POST /user-registered` `{userId, visitorId?, openid?, phone?, ts?}` | 注册成功 | 幂等；**openid 为分账接收方必需**；**phone 可选**（用于识别分佣用户自购） |
 | `POST /order-paid` `{orderNo, transactionId, userId, orderType, goodsName?, scenicName?, paidFen, channel?, paidAt?, benefitOpened?, channelSettled?}` | 支付回调 | 幂等；落快照并按角色规则计佣；**自购规则**：买家本人是分佣用户（本 userId 或手机号匹配本地分佣用户）且无指向他人的购买归属 → 本人不拿 L1，有分销上级时上级拿 L2（commissionNo 为 -L2），无上级则「自购不计佣」 |
 | `POST /order-benefit-opened` / `order-channel-settled` / `order-listen-started` `{orderNo}` | 各标记事件 | 触发结算评估/推荐质量口径 |

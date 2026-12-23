@@ -41,7 +41,6 @@ async function main() {
 
   // 构建链：A(l1) ← B(l2) ← C(buyer)
   await api('POST', '/api/integration/user-registered', { userId: 'u-a', openid: 'oA' }, integ);
-  await api('POST', '/api/integration/user-registered', { userId: 'u-b', openid: 'oB' }, integ);
   await api('POST', '/api/integration/user-registered', { userId: 'u-c', openid: 'oC' }, integ);
 
   // A 设为一级
@@ -49,26 +48,35 @@ async function main() {
   const uA = unwrap(await api('GET', '/api/admin/users/u-a', undefined, admin));
   check('B01', '用户 A 有邀请码和物料码', !!uA.user.invite_code && !!uA.user.material_code, JSON.stringify(uA.user?.invite_code));
 
-  // B 扫 A 的邀请码 → 成为二级
+  // B 通过地推员 H5 注册（填写 A 的邀请码）→ 审批通过 → 成为二级（挂 A 名下）
   const aInvite = uA.user.invite_code;
-  const bd = unwrap(await api('POST', '/api/integration/distributor-bind', { userId: 'u-b', inviteCode: aInvite }, integ));
-  const uB = unwrap(await api('GET', '/api/admin/users/u-b', undefined, admin));
-  check('B02', 'B 扫邀请码成为二级', bd.created === true && uB.user.distributor_tier === 'l2', `tier=${uB.user?.distributor_tier}`);
-  db.prepare("UPDATE users SET role_name='l2_default' WHERE user_id='u-b'").run();
+  const sms = unwrap(await api('POST', '/api/public/sms-code', { phone: '13800000002' }));
+  const applyB = unwrap(await api('POST', '/api/public/apply-card', {
+    name: '李婷', phone: '13800000002', smsCode: sms.mockCode, materialCode: aInvite,
+  }));
+  const approveB = unwrap(await api('POST', `/api/admin/applications/${applyB.id}/approve`, { note: '邀请码注册' }, admin));
+  const bUserId: string = approveB.user_id;
+  const uB = unwrap(await api('GET', `/api/admin/users/${bUserId}`, undefined, admin));
+  check(
+    'B02',
+    'B 用邀请码经 H5 注册 + 审批成为二级（挂 A 名下）',
+    uB.user.distributor_tier === 'l2' && uB.distributorBinding?.inviter_user_id === 'u-a' && uB.user.role_name === 'l2_default',
+    `tier=${uB.user?.distributor_tier} inviter=${uB.distributorBinding?.inviter_user_id} role=${uB.user?.role_name}`
+  );
 
   // B 有物料码，C 扫 B 的物料码 → 建立购买归属
   const bMaterial = uB.user.material_code;
   const cb = unwrap(await api('POST', '/api/integration/bind', { userId: 'u-c', materialCode: bMaterial }, integ));
   check('B03', 'C 扫物料码建立购买归属', cb.created === true, JSON.stringify(cb));
   const uC = unwrap(await api('GET', '/api/admin/users/u-c', undefined, admin));
-  check('B03', 'C 的归属人是 B', uC.buyerBinding?.inviter_user_id === 'u-b', `owner=${uC.buyerBinding?.inviter_user_id}`);
+  check('B03', 'C 的归属人是 B', uC.buyerBinding?.inviter_user_id === bUserId, `owner=${uC.buyerBinding?.inviter_user_id}`);
 
   // C 购买 → B 拿 L1 (l2_default 5%), A 拿 L2 (l1_gold 5%)
   const order1 = unwrap(await api('POST', '/api/integration/order-paid', { orderNo: 'B05-1', transactionId: 'TX1', userId: 'u-c', orderType: 'base', paidFen: 1000, paidAt: Date.now() - 20 * 86400000, benefitOpened: true, channelSettled: true }, integ));
   const comms = order1.commissions ?? [];
   const l1 = comms.find((c: any) => c.level === 1);
   const l2 = comms.find((c: any) => c.level === 2);
-  check('B04', 'C 购买 → B(L1) 拿 50 分（l2_default 5%）', l1 && l1.amount_fen === 50 && l1.beneficiary_user_id === 'u-b', `${l1?.amount_fen}`);
+  check('B04', 'C 购买 → B(L1) 拿 50 分（l2_default 5%）', l1 && l1.amount_fen === 50 && l1.beneficiary_user_id === bUserId, `${l1?.amount_fen}`);
   check('B04', 'A(L2) 拿 50 分（l1_gold L2 5%）', l2 && l2.amount_fen === 50 && l2.beneficiary_user_id === 'u-a', `${l2?.amount_fen}`);
 
   // 普通用户（无归属）购买 → 无佣金
@@ -93,7 +101,7 @@ async function main() {
   check('B07', '角色变更 → 新订单 A(L2) 拿 30 分（l1_default 3%）', l2a && l2a.amount_fen === 30, `${l2a?.amount_fen}（期望30）`);
 
   // 管理员解绑 B 的分销关系
-  const unbind = unwrap(await api('POST', '/api/admin/bindings/unbind-distributor', { userId: 'u-b' }, admin));
+  const unbind = unwrap(await api('POST', '/api/admin/bindings/unbind-distributor', { userId: bUserId }, admin));
   check('B08', '管理员解绑 B 的分销关系', unbind.success === true, JSON.stringify(unbind));
 
   // 锁客期到期（设为1天后过期，用过期时间戳）
@@ -103,7 +111,7 @@ async function main() {
   check('B09', '锁客期过期 → 无佣金', (order5.commissions ?? []).length === 0, `count=${order5.commissions?.length} reason=${order5.reason}`);
 
   // B02 确认：B 已解绑后购买无 L2
-  const uB2 = unwrap(await api('GET', '/api/admin/users/u-b', undefined, admin));
+  const uB2 = unwrap(await api('GET', `/api/admin/users/${bUserId}`, undefined, admin));
   check('B10', 'B 解绑后无分销关系', uB2.distributorBinding === null, JSON.stringify(uB2.distributorBinding));
 
   // B11: 角色列表
@@ -114,15 +122,14 @@ async function main() {
   const newRole = unwrap(await api('POST', '/api/admin/roles', { roleName: 'l2_vip', tier: 'l2', level1Bps: 600, level2Bps: 300 }, admin));
   check('B12', '创建新角色', !!newRole && newRole.role_name === 'l2_vip', JSON.stringify(newRole?.role_name));
 
-  // B13: 申请审批
-  const apply = unwrap(await api('POST', '/api/admin/users/u-b', undefined, admin));
+  // B13: 申请审批（B 升级一级）
   // 通过 integration 没有申请接口，直接通过 guide route 或 db
-  db.prepare("INSERT INTO distributor_applications (user_id, type, current_tier, applied_tier, status, created_at) VALUES ('u-b', 'upgrade', 'l2', 'l1', 'pending', ?)").run(Date.now());
+  db.prepare("INSERT INTO distributor_applications (user_id, type, current_tier, applied_tier, status, created_at) VALUES (?, 'upgrade', 'l2', 'l1', 'pending', ?)").run(bUserId, Date.now());
   const apps = unwrap(await api('GET', '/api/admin/applications?status=pending', undefined, admin));
   check('B13', '有待审申请', apps.length === 1, `count=${apps.length}`);
   const approve = unwrap(await api('POST', `/api/admin/applications/${apps[0].id}/approve`, { note: '通过' }, admin));
   check('B13', '审批通过 → B 升为一级', approve.status === 'approved', JSON.stringify(approve?.status));
-  const uB3 = unwrap(await api('GET', '/api/admin/users/u-b', undefined, admin));
+  const uB3 = unwrap(await api('GET', `/api/admin/users/${bUserId}`, undefined, admin));
   check('B13', 'B 现在是一级', uB3.user.distributor_tier === 'l1', `tier=${uB3.user?.distributor_tier}`);
 
   server.close();

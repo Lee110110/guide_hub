@@ -5,7 +5,7 @@ import { api, ts2str } from '../api';
 const TYPE_TEXT: Record<string, { label: string; color: string }> = {
   new: { label: '直接申请', color: 'blue' },
   upgrade: { label: '二级升级', color: 'purple' },
-  driver: { label: '司机领卡', color: 'cyan' },
+  driver: { label: '注册登记', color: 'cyan' },
 };
 
 // 申请审批：一级申请 / 二级升级申请 / 司机领卡申请（地推员 H5 提交）
@@ -30,7 +30,8 @@ export default function ApplicationsPage() {
 
   const review = (r: any, approve: boolean) => {
     const typeLabel =
-      r.type === 'driver' ? '司机领卡' : r.type === 'upgrade' ? '升级' : '一级分佣';
+      r.type === 'driver' ? '注册登记' : r.type === 'upgrade' ? '升级' : '一级分佣';
+    const isInvite = r.code_type === 'invite';
     const title = approve ? `通过「${displayName(r)}」的${typeLabel}申请？` : `拒绝「${displayName(r)}」的${typeLabel}申请？`;
     let note = '';
     modal.confirm({
@@ -40,10 +41,11 @@ export default function ApplicationsPage() {
         <div style={{ marginTop: 8 }}>
           {r.type === 'driver' && (
             <Descriptions column={1} size="small" bordered>
-              <Descriptions.Item label="司机姓名">{r.applicant_name || '—'}</Descriptions.Item>
+              <Descriptions.Item label="用户名">{r.applicant_name || '—'}</Descriptions.Item>
               <Descriptions.Item label="手机号">{r.applicant_phone || '—'}</Descriptions.Item>
-              <Descriptions.Item label="物料码">
-                <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>
+              <Descriptions.Item label={isInvite ? '邀请码（一级分佣者）' : '兑换码'}>
+                <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>{' '}
+                {isInvite ? <Tag color="blue">邀请码注册</Tag> : <Tag>兑换码注册</Tag>}
               </Descriptions.Item>
               <Descriptions.Item label="地推员">{r.promoter || '—'}</Descriptions.Item>
               <Descriptions.Item label="服务号关注">
@@ -51,7 +53,9 @@ export default function ApplicationsPage() {
               </Descriptions.Item>
               {approve && (
                 <Descriptions.Item label="通过后">
-                  创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）
+                  {isInvite
+                    ? '创建二级分佣用户并成为邀请码主人（一级）的二级下线；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'
+                    : '创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'}
                 </Descriptions.Item>
               )}
             </Descriptions>
@@ -74,15 +78,18 @@ export default function ApplicationsPage() {
           const out = await api('POST', `/api/admin/applications/${r.id}/${approve ? 'approve' : 'reject'}`, { note });
           if (approve && out?.driverAccount) {
             modal.success({
-              title: '已通过，司机分佣用户已创建',
+              title: '已通过，分佣用户已创建',
               width: 460,
               content: (
                 <div style={{ lineHeight: 1.9 }}>
-                  <div>用户编号：<b>{out.user_id}</b>（已关联物料码 <b>{out.material_code}</b>）</div>
+                  <div>
+                    用户编号：<b>{out.user_id}</b>
+                    {out.code_type === 'invite' ? '（已绑定为邀请码主人的二级下线）' : `（已关联物料码 ${out.material_code}）`}
+                  </div>
                   <div>工作台登录名：<b>{out.driverAccount.username}</b></div>
                   <div>
                     初始密码：<b style={{ color: '#fa541c' }}>{out.driverAccount.initialPassword}</b>
-                    <div style={{ color: '#999', fontSize: 12 }}>仅本次展示，请转交司机；首次登录需修改密码。</div>
+                    <div style={{ color: '#999', fontSize: 12 }}>仅本次展示，请转交对方；首次登录需修改密码。</div>
                   </div>
                 </div>
               ),
@@ -103,7 +110,7 @@ export default function ApplicationsPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="三类申请：一级分佣申请（用户在工作台提交）、二级升级申请（达订单数阈值后提交）、司机领卡申请（地推员 H5 提交：姓名+手机号+物料码）。司机领卡通过后自动创建二级分佣用户、关联物料码并开通工作台账号——初始密码仅在通过时展示一次。"
+        message="三类申请：一级分佣申请（用户在工作台提交）、二级升级申请（达订单数阈值后提交）、注册登记申请（地推员 H5 提交：用户名+手机号+兑换码或邀请码）。通过后自动创建二级分佣用户并开通工作台账号——初始密码仅在通过时展示一次；填的是兑换码则关联物料卡，填的是邀请码则成为邀请码主人（一级）的二级下线。"
       />
       <Segmented
         options={[
@@ -140,9 +147,14 @@ export default function ApplicationsPage() {
             render: (_: any, r: any) => r.applicant_phone || '—',
           },
           {
-            title: '物料码', width: 130,
+            title: '兑换码/邀请码', width: 150,
             render: (_: any, r: any) =>
-              r.material_code ? <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code}</span> : '—',
+              r.material_code ? (
+                <span>
+                  {r.code_type === 'invite' ? <Tag color="blue">邀请码</Tag> : <Tag>兑换码</Tag>}{' '}
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code}</span>
+                </span>
+              ) : '—',
           },
           { title: '地推员', dataIndex: 'promoter', width: 100, render: (v: any) => v || '—' },
           {

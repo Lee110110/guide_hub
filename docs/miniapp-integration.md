@@ -1,34 +1,33 @@
 # 听着游小程序 / 后端对接清单（申请制三级身份 + 双码体系）
 
 > 前提：guide-hub 已部署，`INTEGRATION_API_KEY` 已配置。听着游后端新增对 guide-hub 的服务端调用（小程序端不直接访问 guide-hub）。
-> 2026-12-21 更新：申请制三级身份（普通/二级/一级）+ 双码体系（物料码 `m=` 锁客 / 邀请码 `i=` 招募二级）；佣金按用户「角色绑定的规则」计算。
+> 2026-12-21 更新：申请制三级身份（普通/二级/一级）+ 双码体系（物料码 `m=` 锁客 / 邀请码招募二级）；佣金按用户「角色绑定的规则」计算。
+> 2026-12-24 更新：**一级拉二级只能走地推员 H5 注册申请 + 管理员审批**（被邀请人在 H5 表单填写一级的邀请码）——`/api/integration/distributor-bind` 扫码即时绑定接口已下线，小程序端不再处理邀请码扫码/绑定。
 
 ## 0. 双码约定（本链路核心）
 
 | | 物料码 | 邀请码 |
 |---|---|---|
-| 二维码/分享参数 | `scene=m=物料码` 或 path `?m=物料码` | `scene=i=邀请码` 或 path `?i=邀请码` |
-| 扫码效果 | 买家与码主建立**购买归属**（锁客期内订单计佣给码主及其上级） | 扫码者**成为码主的二级下线**（仅一级用户的邀请码有效） |
-| 对接接口 | `POST /api/integration/bind` `{userId, materialCode}` | `POST /api/integration/distributor-bind` `{userId, inviteCode}` |
-| 扫码上报 | `POST /api/integration/scan` `{code, visitorId, codeType: 'material'}` | `POST /api/integration/scan` `{code, visitorId, codeType: 'invite'}` |
+| 二维码/分享参数 | `scene=m=物料码` 或 path `?m=物料码` | 不用于小程序扫码（工作台手卡展示邀请码字符串，填在地推员 H5 注册表单） |
+| 扫码效果 | 买家与码主建立**购买归属**（锁客期内订单计佣给码主及其上级） | 无小程序即时绑定：**H5 注册申请 → 管理员审批通过 → 成为该一级的二级** |
+| 对接接口 | `POST /api/integration/bind` `{userId, materialCode}` | 无（地推员 H5 `/apply` 由 guide-hub 自身承接） |
+| 扫码上报 | `POST /api/integration/scan` `{code, visitorId, codeType: 'material'}` | 不需要 |
 
-- 分佣用户的手卡（物料码+邀请码）由 guide-hub 工作台生成，二维码指向 `${CARD_LINK_PREFIX}?m=码` / `?i=码`
-- 普通用户也可有邀请码（注册即生成），但**仅一级分佣用户的邀请码能建立分销关系**（其余返回失败原因）
+- 分佣用户的手卡（物料码+邀请码）由 guide-hub 工作台生成；物料码二维码指向 `${CARD_LINK_PREFIX}?m=码`
+- 普通用户也可有邀请码（注册即生成），但**仅一级分佣用户的邀请码**能被 H5 注册表单接受（填其他邀请码会被拒）
 
 ## 1. 小程序端改动（gazeguide-miniapp）
 
 | # | 改动 | 说明 |
 |---|---|---|
-| 1 | 启动参数解析双码 | `app.tsx` 的 `useLaunch/useDidShow` 中解析 `options.query.scene`（scene 形如 `m=物料码` 或 `i=邀请码`）。现全代码无 scene 解析；现有 `channel.ts` 仅处理普通 query 参数，可复用其存储位置，**归属必须以服务端为准** |
-| 2 | 扫码上报 | 解析到码后调听着游后端 `POST /promo/scan`，由后端转发 guide-hub `POST /api/integration/scan`（`code`、`visitorId`、`codeType: material\|invite`）。visitorId 用埋点方案的匿名 `user_id`（未注册也能报） |
+| 1 | 启动参数解析物料码 | `app.tsx` 的 `useLaunch/useDidShow` 中解析 `options.query.scene`（scene 形如 `m=物料码`）。现全代码无 scene 解析；现有 `channel.ts` 仅处理普通 query 参数，可复用其存储位置，**归属必须以服务端为准** |
+| 2 | 扫码上报 | 解析到码后调听着游后端 `POST /promo/scan`，由后端转发 guide-hub `POST /api/integration/scan`（`code`、`visitorId`、`codeType: material`）。visitorId 用埋点方案的匿名 `user_id`（未注册也能报） |
 | 3 | 扫物料码 → 购买归属 | 授权登录后（`usePhoneLogin`）后端调 guide-hub `POST /api/integration/bind`（`userId`、`materialCode`）。锁客期（默认 90 天，guide-hub 全局配置）内订单计佣；到期自动失效 |
-| 4 | 扫邀请码 → 成为二级 | 后端调 guide-hub `POST /api/integration/distributor-bind`（`userId`、`inviteCode`）。永久分销关系；已有关系不覆盖；非一级的邀请码返回失败 |
-| 5 | 注册上报 | 同一次注册调 `POST /api/integration/user-registered`（`userId`、`visitorId`、**`openid`**——分账接收方必需），注册作为独立指标（幂等，一人一次） |
-| 6 | 支付回调计佣 | 支付成功回调中调 `POST /api/integration/order-paid`，携带 `orderNo/transactionId(微信支付单号)/userId/orderType(base|membership|theme)/goodsName/scenicName/paidFen(实付分)/channel`。**paidFen 必须是扣优惠后的实付**。guide-hub 按归属人的角色规则计算 L1/L2 两条佣金 |
-| 7 | 权益开通/渠道结算/收听 | 分别调 `order-benefit-opened`、`order-channel-settled`、`order-listen-started`（事件幂等） |
-| 8 | 退款回调 | 退款成功（部分或全额）调 `order-refund`，guide-hub 冻结并整单撤销一/二级佣金，已分账发起回退 |
-| 9 | 分享带码 | 一级用户的分享 path 带自己的**邀请码**（`onShareAppMessage` path 加 `?i=邀请码`，招募二级）；分佣用户的物料码以手卡印刷/展示为主 |
-| 10 | **支付下单加分账标记** | 小程序支付下单参数加 `settle_info.settle_flag=1`（微信支付分账必填，**不加此参数的订单永远无法分账**） |
+| 4 | 注册上报 | 同一次注册调 `POST /api/integration/user-registered`（`userId`、`visitorId`、**`openid`**——分账接收方必需、可选 `phone` 用于自购识别），注册作为独立指标（幂等，一人一次） |
+| 5 | 支付回调计佣 | 支付成功回调中调 `POST /api/integration/order-paid`，携带 `orderNo/transactionId(微信支付单号)/userId/orderType(base|membership|theme)/goodsName/scenicName/paidFen(实付分)/channel`。**paidFen 必须是扣优惠后的实付**。guide-hub 按归属人的角色规则计算 L1/L2 两条佣金 |
+| 6 | 权益开通/渠道结算/收听 | 分别调 `order-benefit-opened`、`order-channel-settled`、`order-listen-started`（事件幂等） |
+| 7 | 退款回调 | 退款成功（部分或全额）调 `order-refund`，guide-hub 冻结并整单撤销一/二级佣金，已分账发起回退 |
+| 8 | **支付下单加分账标记** | 小程序支付下单参数加 `settle_info.settle_flag=1`（微信支付分账必填，**不加此参数的订单永远无法分账**） |
 
 ## 2. 听着游后端改动
 

@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS distributor_applications (
   order_count INTEGER,                             -- 升级时的累计订单数快照
   applicant_name TEXT,                             -- 司机领卡：司机姓名
   applicant_phone TEXT,                            -- 司机领卡：司机手机号
-  material_code TEXT,                              -- 司机领卡：预生成物料卡的码
+  material_code TEXT,                              -- 司机领卡：预生成物料卡的码 / 邀请码注册：一级分佣者的邀请码
+  code_type TEXT NOT NULL DEFAULT 'material',      -- material=兑换码（预印物料卡） | invite=邀请码（一级招募二级）
   promoter TEXT,                                   -- 司机领卡：地推员标识（H5 链接 ?p= 传入）
   follow_token TEXT,                               -- 司机领卡：关注服务号带参二维码的 token
   openid TEXT,                                     -- 司机领卡：关注服务号后获取的 openId（已关注则直接写入）
