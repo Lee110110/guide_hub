@@ -47,7 +47,7 @@
 - `POST /material-cards/batches` `{title, count(1-1000), note?}` → 预生成批次 `{batch, count, codes[]}`
 - `GET /material-cards?batchId=&status=unclaimed|claimed|disabled` → 卡列表（含归属司机 name/phone）
 - `GET /material-cards/:id/card.svg` → 单张卡片 SVG（二维码 + 物料码字符串，attachment）
-- `GET /material-cards/export.zip?status=unclaimed|claimed|disabled` → 按状态批量导出 zip（不传 = 全部；N 个 SVG + manifest.csv；无卡时 400）
+- `GET /material-cards/export.zip?status=unclaimed|claimed|disabled&batchId=` → 按状态/批次批量导出 zip（均不传 = 全部；N 个 SVG + manifest.csv；无卡时 400）
 - `GET /material-cards/batches/:batchId/cards.zip` → 按批次导出 zip（N 个 SVG + manifest.csv）
 - `POST /material-cards/:id/void` → 作废（仅未关联卡）
 

@@ -6,6 +6,7 @@ import { api, ts2str, getToken } from '../api';
 // 物料卡：预生成码池（批次）、卡片 SVG 下载（二维码+物料码）、zip 批量导出、作废
 export default function MaterialCardsPage() {
   const [batches, setBatches] = useState<any[]>([]);
+  const [batchId, setBatchId] = useState<number | undefined>(undefined);
   const [status, setStatus] = useState<string | undefined>(undefined);
   const [cards, setCards] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -22,6 +23,7 @@ export default function MaterialCardsPage() {
     setLoading(true);
     try {
       const params = new URLSearchParams();
+      if (batchId) params.set('batchId', String(batchId));
       if (status) params.set('status', status);
       setCards(await api('GET', `/api/admin/material-cards?${params}`));
     } finally {
@@ -29,7 +31,7 @@ export default function MaterialCardsPage() {
     }
   };
   useEffect(() => { loadBatches(); }, []);
-  useEffect(() => { loadCards(); }, [status]);
+  useEffect(() => { loadCards(); }, [batchId, status]);
 
   const createBatch = async () => {
     const v = await form.validateFields();
@@ -82,7 +84,10 @@ export default function MaterialCardsPage() {
   };
 
   const downloadZip = () => {
-    const q = status ? `?status=${status}` : '';
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (batchId) params.set('batchId', String(batchId));
+    const q = params.toString() ? `?${params.toString()}` : '';
     downloadBlob(`/api/admin/material-cards/export.zip${q}`, '物料卡.zip');
   };
 
@@ -103,7 +108,6 @@ export default function MaterialCardsPage() {
 
   // 全部卡汇总（跨批次）
   const sum = (key: string) => batches.reduce((s, b) => s + Number(b[key] ?? 0), 0);
-  const statusLabel: Record<string, string> = { unclaimed: '未关联', claimed: '已关联', disabled: '已作废' };
 
   return (
     <div>
@@ -117,6 +121,19 @@ export default function MaterialCardsPage() {
         </Button>
         <Select
           allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="批次标题"
+          style={{ width: 240 }}
+          value={batchId}
+          onChange={setBatchId}
+          options={batches.map((b) => ({
+            value: b.id,
+            label: `${b.title}（${b.count}张·已关联${b.claimed_count ?? 0}）`,
+          }))}
+        />
+        <Select
+          allowClear
           placeholder="状态"
           style={{ width: 130 }}
           value={status}
@@ -128,7 +145,7 @@ export default function MaterialCardsPage() {
           ]}
         />
         <Button icon={<DownloadOutlined />} loading={downloading} onClick={downloadZip}>
-          批量下载{status ? `（${statusLabel[status]}）` : '（全部）'}
+          批量下载{status || batchId ? '（当前筛选）' : '（全部）'}
         </Button>
       </Space>
 

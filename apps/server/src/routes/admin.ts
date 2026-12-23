@@ -578,15 +578,16 @@ export function adminRouter(db: DB): express.Router {
     }
   });
 
-  // 按状态批量导出 zip（不传 status = 全部）
+  // 按状态/批次批量导出 zip（均不传 = 全部）
   r.get('/material-cards/export.zip', async (req, res) => {
     try {
       const status = (req.query.status as string) || undefined;
-      const { buffer, filename } = await exportCardsZip(db, { status });
+      const batchId = req.query.batchId ? Number(req.query.batchId) : undefined;
+      const { buffer, filename } = await exportCardsZip(db, { status, batchId });
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
       res.send(buffer);
-      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.export_zip', status ?? 'all', {
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.export_zip', batchId ? `batch:${batchId}` : status ?? 'all', {
         size: buffer.length,
       });
     } catch (e: any) {
