@@ -21,7 +21,7 @@ export default function ApplyCardPage() {
   const timerRef = useRef<any>(null);
 
   const submit = async () => {
-    if (name.trim().length < 2) { Toast.show('请填写司机姓名（至少 2 个字）'); return; }
+    if (name.trim().length < 2) { Toast.show('请填写用户名（至少 2 个字）'); return; }
     if (!/^1\d{10}$/.test(phone.trim())) { Toast.show('请填写正确的 11 位手机号'); return; }
     if (!materialCode.trim()) { Toast.show('请填写卡片上的物料码'); return; }
     setLoading(true);
@@ -138,7 +138,7 @@ export default function ApplyCardPage() {
   return (
     <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', padding: 24 }}>
       <div style={{ marginTop: 36, textAlign: 'center' }}>
-        <div style={{ fontSize: 24, fontWeight: 700 }}>听着游 · 司机领卡登记</div>
+        <div style={{ fontSize: 24, fontWeight: 700 }}>用户注册登记卡</div>
         <div style={{ color: '#999', marginTop: 8, fontSize: 13 }}>
           填写信息并提交，平台审核通过后即成为分佣用户
         </div>
@@ -146,8 +146,8 @@ export default function ApplyCardPage() {
 
       <div style={{ marginTop: 32, background: '#fff', borderRadius: 16, padding: 24 }}>
         <div style={{ marginBottom: 16 }}>
-          <div style={{ color: '#666', fontSize: 13, marginBottom: 6 }}>司机姓名</div>
-          <Input value={name} onChange={setName} placeholder="请输入真实姓名" clearable maxLength={20} />
+          <div style={{ color: '#666', fontSize: 13, marginBottom: 6 }}>用户名</div>
+          <Input value={name} onChange={setName} placeholder="请输入用户名" clearable maxLength={20} />
         </div>
         <div style={{ marginBottom: 16 }}>
           <div style={{ color: '#666', fontSize: 13, marginBottom: 6 }}>手机号</div>

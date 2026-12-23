@@ -29,8 +29,7 @@ export default function RulesPage() {
         {data.ruleText}
       </div>
       <div style={{ background: '#fff', borderRadius: 12, padding: 16, marginTop: 12, fontSize: 12, color: '#999', lineHeight: 1.8 }}>
-        有疑问或对佣金计算有异议，可在「反馈」页提交并关联订单号，
-        平台客服会跟进处理；也可通过小程序「联系客服」添加客服微信。
+        有疑问或对佣金计算有异议，可通过小程序「联系客服」处理。
       </div>
     </div>
   );

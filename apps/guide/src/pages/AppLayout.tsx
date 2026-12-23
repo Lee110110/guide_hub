@@ -4,9 +4,7 @@ import { TabBar, NavBar, Dialog } from 'antd-mobile';
 import {
   AppOutline,
   SystemQRcodeOutline,
-  AppstoreOutline,
   PayCircleOutline,
-  UserOutline,
 } from 'antd-mobile-icons';
 import { setToken } from '../api';
 
@@ -17,9 +15,7 @@ export default function AppLayout() {
   const tabs = [
     { key: '/', title: '钱包', icon: <AppOutline /> },
     { key: '/card', title: '手卡', icon: <SystemQRcodeOutline /> },
-    { key: '/stats', title: '推广', icon: <AppstoreOutline /> },
     { key: '/orders', title: '订单', icon: <PayCircleOutline /> },
-    { key: '/feedback', title: '反馈', icon: <UserOutline /> },
   ];
 
   const activeKey = tabs.some((t) => t.key === loc.pathname) ? loc.pathname : '/';

@@ -251,7 +251,7 @@ export function createDriverApplication(db: DB, input: {
   const name = String(input.name ?? '').trim();
   const phone = String(input.phone ?? '').trim();
   const materialCode = String(input.materialCode ?? '').trim();
-  if (name.length < 2) throw new Error('请填写司机姓名（至少 2 个字）');
+  if (name.length < 2) throw new Error('请填写用户名（至少 2 个字）');
   if (!/^1\d{10}$/.test(phone)) throw new Error('请填写正确的 11 位手机号');
   if (!materialCode) throw new Error('请填写物料卡上的物料码');
   const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(materialCode) as any;
