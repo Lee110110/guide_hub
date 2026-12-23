@@ -6,7 +6,6 @@ import { api, ts2str, getToken } from '../api';
 // 物料卡：预生成码池（批次）、卡片 SVG 下载（二维码+物料码）、zip 批量导出、作废
 export default function MaterialCardsPage() {
   const [batches, setBatches] = useState<any[]>([]);
-  const [batchId, setBatchId] = useState<number | undefined>(undefined);
   const [status, setStatus] = useState<string | undefined>(undefined);
   const [cards, setCards] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -14,18 +13,15 @@ export default function MaterialCardsPage() {
   const [creating, setCreating] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [form] = Form.useForm();
-  const { message, modal } = AntApp.useApp();
+  const { message } = AntApp.useApp();
 
   const loadBatches = async () => {
-    const rows = await api('GET', '/api/admin/material-cards/batches');
-    setBatches(rows ?? []);
-    if (!batchId && rows?.length) setBatchId(rows[0].id);
+    setBatches((await api('GET', '/api/admin/material-cards/batches')) ?? []);
   };
   const loadCards = async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (batchId) params.set('batchId', String(batchId));
       if (status) params.set('status', status);
       setCards(await api('GET', `/api/admin/material-cards?${params}`));
     } finally {
@@ -33,7 +29,7 @@ export default function MaterialCardsPage() {
     }
   };
   useEffect(() => { loadBatches(); }, []);
-  useEffect(() => { loadCards(); }, [batchId, status]);
+  useEffect(() => { loadCards(); }, [status]);
 
   const createBatch = async () => {
     const v = await form.validateFields();
@@ -47,8 +43,8 @@ export default function MaterialCardsPage() {
       setOpen(false);
       form.resetFields();
       message.success(`批次「${v.title}」已生成 ${r.count} 张物料卡`);
-      setBatchId(r.batch.id);
       await loadBatches();
+      await loadCards();
     } catch (e: any) {
       message.error(e.message);
     } finally {
@@ -85,9 +81,9 @@ export default function MaterialCardsPage() {
     }
   };
 
-  const downloadBatchZip = () => {
-    if (!batchId) return message.warning('请先选择批次');
-    downloadBlob(`/api/admin/material-cards/batches/${batchId}/cards.zip`, `物料卡批次-${batchId}.zip`);
+  const downloadZip = () => {
+    const q = status ? `?status=${status}` : '';
+    downloadBlob(`/api/admin/material-cards/export.zip${q}`, '物料卡.zip');
   };
 
   const downloadCard = (c: any) => {
@@ -105,7 +101,9 @@ export default function MaterialCardsPage() {
     }
   };
 
-  const currentBatch = batches.find((b) => b.id === batchId);
+  // 全部卡汇总（跨批次）
+  const sum = (key: string) => batches.reduce((s, b) => s + Number(b[key] ?? 0), 0);
+  const statusLabel: Record<string, string> = { unclaimed: '未关联', claimed: '已关联', disabled: '已作废' };
 
   return (
     <div>
@@ -113,20 +111,10 @@ export default function MaterialCardsPage() {
         type="info" showIcon style={{ marginBottom: 12 }}
         message="预生成无主物料码：批量下载卡片（二维码 + 物料码字符串）用于印刷；司机在【地推申请 H5】提交姓名/手机号/物料码，管理员在【申请审批】通过后，该码自动关联到司机并成为其物料码。"
       />
-      <Space wrap style={{ marginBottom: 16 }}>
+      <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true); }}>
           预生成批次
         </Button>
-        <Select
-          style={{ width: 300 }}
-          value={batchId}
-          onChange={setBatchId}
-          placeholder="选择批次"
-          options={batches.map((b) => ({
-            value: b.id,
-            label: `${b.title}（已关联 ${b.claimed_count ?? 0}/${b.count}）`,
-          }))}
-        />
         <Select
           allowClear
           placeholder="状态"
@@ -139,19 +127,15 @@ export default function MaterialCardsPage() {
             { label: '已作废', value: 'disabled' },
           ]}
         />
-        <Button icon={<DownloadOutlined />} loading={downloading} onClick={downloadBatchZip} disabled={!currentBatch}>
-          批量下载本批（zip）
+        <Button icon={<DownloadOutlined />} loading={downloading} onClick={downloadZip}>
+          批量下载{status ? `（${statusLabel[status]}）` : '（全部）'}
         </Button>
       </Space>
 
-      {currentBatch && (
-        <div style={{ marginBottom: 12, color: '#666', fontSize: 13 }}>
-          批次「{currentBatch.title}」· 总数 {currentBatch.count} · 已关联 {currentBatch.claimed_count ?? 0} · 未关联{' '}
-          {currentBatch.unclaimed_count ?? 0} · 作废 {currentBatch.disabled_count ?? 0}
-          {currentBatch.note ? ` · 备注：${currentBatch.note}` : ''}
-          <span style={{ color: '#999' }}>（创建于 {ts2str(currentBatch.created_at)}）</span>
-        </div>
-      )}
+      <div style={{ marginBottom: 12, color: '#666', fontSize: 13 }}>
+        物料卡总数 {sum('count')} · 未关联 {sum('unclaimed_count')} · 已关联 {sum('claimed_count')} · 作废 {sum('disabled_count')}
+        <span style={{ color: '#999' }}>（批量下载导出当前筛选结果的卡片 SVG + manifest.csv）</span>
+      </div>
 
       <Table
         rowKey="id"

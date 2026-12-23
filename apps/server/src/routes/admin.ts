@@ -25,7 +25,7 @@ import {
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
 import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole, listRoles, listRules, getRule, createRule, updateRule, deleteRule, bindRule } from '../domain/distributors.js';
-import { createBatch, listBatches, listCards, getCardById, voidCard, renderCardSvg, batchCardsZip } from '../domain/materialCards.js';
+import { createBatch, listBatches, listCards, getCardById, voidCard, renderCardSvg, batchCardsZip, exportCardsZip } from '../domain/materialCards.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -557,6 +557,22 @@ export function adminRouter(db: DB): express.Router {
       });
     } catch (e: any) {
       fail(res, 404, 40401, e.message);
+    }
+  });
+
+  // 按状态批量导出 zip（不传 status = 全部）
+  r.get('/material-cards/export.zip', async (req, res) => {
+    try {
+      const status = (req.query.status as string) || undefined;
+      const { buffer, filename } = await exportCardsZip(db, { status });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+      res.send(buffer);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.export_zip', status ?? 'all', {
+        size: buffer.length,
+      });
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
     }
   });
 

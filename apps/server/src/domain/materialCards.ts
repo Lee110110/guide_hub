@@ -149,3 +149,24 @@ export async function batchCardsZip(db: DB, batchId: number): Promise<{ buffer: 
   const safeTitle = batch.title.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
   return { buffer, filename: `物料卡-${safeTitle}-${batchId}.zip` };
 }
+
+/** 批量导出 zip（按状态筛选，不传 = 全部）：每张卡一个 SVG + manifest.csv */
+export async function exportCardsZip(db: DB, opts: { status?: string } = {}): Promise<{ buffer: Buffer; filename: string }> {
+  const cond: string[] = [];
+  const params: unknown[] = [];
+  if (opts.status) { cond.push('status = ?'); params.push(opts.status); }
+  const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
+  const cards = db.prepare(`SELECT * FROM material_cards ${where} ORDER BY id`).all(...params) as MaterialCardRow[];
+  if (!cards.length) throw new Error('没有可导出的物料卡');
+  const zip = new JSZip();
+  const manifest: string[] = ['\ufeffcode,status,owner_user_id,batch_id,created_at'];
+  for (const c of cards) {
+    zip.file(`${c.code}.svg`, await renderCardSvg(c.code));
+    manifest.push([c.code, c.status, c.owner_user_id ?? '', c.batch_id, c.created_at].join(','));
+  }
+  zip.file('manifest.csv', manifest.join('\n'));
+  const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+  const labelMap: Record<string, string> = { unclaimed: '未关联', claimed: '已关联', disabled: '已作废' };
+  const label = opts.status ? labelMap[opts.status] ?? opts.status : '全部';
+  return { buffer, filename: `物料卡-${label}-${cards.length}张.zip` };
+}
