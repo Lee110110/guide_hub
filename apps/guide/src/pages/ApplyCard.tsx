@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Input, Button, Toast, Result } from 'antd-mobile';
 import { api } from '../api';
 
 // 地推员 H5（免登录公开页）：司机填写姓名/手机号/物料码 → 提交进入后台【申请审批】
+// 提交后弹出「关注听着游服务号」二维码 → 识别关注后获取司机 openId（分账收款方）
 // 链接可带 ?p=地推员标识 用于来源追踪；审核通过后平台为司机开通分佣工作台账号
 export default function ApplyCardPage() {
   const [params] = useSearchParams();
@@ -12,7 +13,12 @@ export default function ApplyCardPage() {
   const [phone, setPhone] = useState('');
   const [materialCode, setMaterialCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const [done, setDone] = useState(false);
+  const [step, setStep] = useState<'form' | 'follow' | 'done'>('form');
+  const [followToken, setFollowToken] = useState('');
+  const [qr, setQr] = useState<{ bound: boolean; mode?: string; qrUrl?: string } | null>(null);
+  const [qrError, setQrError] = useState('');
+  const [openidBound, setOpenidBound] = useState(false);
+  const timerRef = useRef<any>(null);
 
   const submit = async () => {
     if (name.trim().length < 2) { Toast.show('请填写司机姓名（至少 2 个字）'); return; }
@@ -20,13 +26,14 @@ export default function ApplyCardPage() {
     if (!materialCode.trim()) { Toast.show('请填写卡片上的物料码'); return; }
     setLoading(true);
     try {
-      await api('POST', '/api/public/apply-card', {
+      const r = await api('POST', '/api/public/apply-card', {
         name: name.trim(),
         phone: phone.trim(),
         materialCode: materialCode.trim(),
         promoter: promoter || undefined,
       });
-      setDone(true);
+      setFollowToken(r.followToken);
+      setStep('follow');
     } catch (e: any) {
       Toast.show(e.message);
     } finally {
@@ -34,16 +41,92 @@ export default function ApplyCardPage() {
     }
   };
 
-  if (done) {
+  // 关注步骤：拉取服务号带参二维码 + 轮询是否已关注（获取 openId）
+  useEffect(() => {
+    if (step !== 'follow' || !followToken) return;
+    let cancelled = false;
+    api('GET', `/api/public/follow-qr?token=${encodeURIComponent(followToken)}`)
+      .then((r) => {
+        if (cancelled) return;
+        if (r.bound) {
+          setOpenidBound(true);
+          setStep('done');
+        } else {
+          setQr(r);
+        }
+      })
+      .catch((e) => !cancelled && setQrError(e.message));
+    timerRef.current = setInterval(async () => {
+      try {
+        const s = await api('GET', `/api/public/apply-status?token=${encodeURIComponent(followToken)}`);
+        if (s.openidBound && !cancelled) {
+          setOpenidBound(true);
+          setStep('done');
+        }
+      } catch {
+        /* 轮询失败忽略，下轮重试 */
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [step, followToken]);
+
+  if (step === 'follow') {
+    return (
+      <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', padding: 24 }}>
+        <div style={{ marginTop: 24, textAlign: 'center' }}>
+          <div style={{ fontSize: 20, fontWeight: 700 }}>登记已提交 · 最后一步</div>
+          <div style={{ color: '#666', marginTop: 8, fontSize: 13, lineHeight: 1.7 }}>
+            请长按识别或扫描下方二维码<br />关注「听着游」服务号，用于接收收益到账
+          </div>
+        </div>
+        <div style={{ background: '#fff', borderRadius: 16, padding: 24, marginTop: 20, textAlign: 'center' }}>
+          {qrError ? (
+            <div style={{ color: '#ef4444', fontSize: 13 }}>二维码加载失败：{qrError}</div>
+          ) : qr?.qrUrl ? (
+            <img src={qr.qrUrl} alt="关注听着游服务号" style={{ width: 220, height: 220, borderRadius: 12 }} />
+          ) : (
+            <div style={{ height: 220, lineHeight: '220px', color: '#999' }}>二维码加载中…</div>
+          )}
+          <div style={{ color: '#999', fontSize: 12, marginTop: 12, lineHeight: 1.8 }}>
+            关注后本页会自动跳转完成，无需其他操作
+            {qr?.mode === 'mock' && (
+              <div style={{ color: '#b06a1d' }}>（演示模式：用手机浏览器扫码打开模拟关注页即可）</div>
+            )}
+          </div>
+          <Button
+            block
+            size="small"
+            style={{ marginTop: 16 }}
+            onClick={() => { setOpenidBound(false); setStep('done'); }}
+          >
+            暂不关注，直接完成
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === 'done') {
     return (
       <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: '#f6f7fb', padding: 24 }}>
         <div style={{ background: '#fff', borderRadius: 16, padding: 24, marginTop: 48 }}>
-          <Result status="success" title="提交成功" description="平台审核通过后，将通过您预留的手机号为您开通分佣工作台账号，届时可登录查看订单与收益。" />
+          <Result
+            status="success"
+            title="提交成功"
+            description={
+              openidBound
+                ? '已获取关注信息，平台审核通过后，将通过您预留的手机号为您开通分佣工作台账号，届时可登录查看订单与收益。'
+                : '平台审核通过后，将通过您预留的手机号为您开通分佣工作台账号，届时可登录查看订单与收益。未关注服务号可能导致收益无法到账，可随时回到本页完成关注。'
+            }
+          />
           <Button
             block
             size="large"
             style={{ marginTop: 12 }}
-            onClick={() => { setDone(false); setName(''); setPhone(''); setMaterialCode(''); }}
+            onClick={() => { setStep('form'); setQr(null); setQrError(''); setOpenidBound(false); setName(''); setPhone(''); setMaterialCode(''); setFollowToken(''); }}
           >
             为下一位司机登记
           </Button>

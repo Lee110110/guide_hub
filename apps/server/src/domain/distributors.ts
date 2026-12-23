@@ -244,11 +244,25 @@ export function createDriverApplication(db: DB, input: {
     .get(phone, materialCode) as any;
   if (pend) throw new Error(pend.applicant_phone === phone ? '该手机号已有待审核的申请，请耐心等待' : '该物料码已有待审核的申请');
 
+  const followToken = randCode(12);
   const info = db.prepare(
-    `INSERT INTO distributor_applications (user_id, type, applied_tier, status, reason, applicant_name, applicant_phone, material_code, promoter, created_at)
-     VALUES ('', 'driver', 'l2', 'pending', '', ?, ?, ?, ?, ?)`
-  ).run(name, phone, materialCode, String(input.promoter ?? '').trim().slice(0, 64), nowTs());
+    `INSERT INTO distributor_applications (user_id, type, applied_tier, status, reason, applicant_name, applicant_phone, material_code, promoter, follow_token, created_at)
+     VALUES ('', 'driver', 'l2', 'pending', '', ?, ?, ?, ?, ?, ?)`
+  ).run(name, phone, materialCode, String(input.promoter ?? '').trim().slice(0, 64), followToken, nowTs());
   return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
+/** 司机关注服务号后回写 openId（按 follow_token 定位申请；已审批则同步写入司机用户） */
+export function bindDriverOpenid(db: DB, followToken: string, openid: string): { bound: boolean; applicationId?: number } {
+  if (!followToken || !openid) return { bound: false };
+  const app = db.prepare("SELECT * FROM distributor_applications WHERE follow_token = ? AND type = 'driver'").get(followToken) as any;
+  if (!app) return { bound: false };
+  db.prepare('UPDATE distributor_applications SET openid = ? WHERE id = ?').run(openid, app.id);
+  if (app.user_id) {
+    // 已审批：同步到司机用户（已有 openid 不覆盖，避免覆盖小程序端上报的 openid）
+    db.prepare("UPDATE users SET openid = ? WHERE user_id = ? AND (openid IS NULL OR openid = '')").run(openid, app.user_id);
+  }
+  return { bound: true, applicationId: app.id };
 }
 
 export function reviewApplication(db: DB, id: number, approve: boolean, note: string, reviewer: string): any {
@@ -284,9 +298,9 @@ export function reviewApplication(db: DB, id: number, approve: boolean, note: st
         if (!db.prepare('SELECT 1 FROM users WHERE invite_code = ?').get(code)) { inviteCode = code; break; }
       }
       db.prepare(
-        `INSERT INTO users (user_id, name, phone, invite_code, material_code, distributor_tier, role_name, cooperation_status, registered_at, created_at)
-         VALUES (?,?,?,?,?, 'l2', 'l2_default', 'active', ?, ?)`
-      ).run(userId, app.applicant_name || phone, phone, inviteCode, card.code, now, now);
+        `INSERT INTO users (user_id, name, phone, openid, invite_code, material_code, distributor_tier, role_name, cooperation_status, registered_at, created_at)
+         VALUES (?,?,?,?,?,?, 'l2', 'l2_default', 'active', ?, ?)`
+      ).run(userId, app.applicant_name || phone, phone, app.openid || null, inviteCode, card.code, now, now);
       db.prepare('INSERT OR IGNORE INTO user_balances (user_id, updated_at) VALUES (?, ?)').run(userId, now);
       db.prepare("UPDATE material_cards SET status = 'claimed', owner_user_id = ?, claimed_at = ? WHERE id = ?")
         .run(userId, now, card.id);

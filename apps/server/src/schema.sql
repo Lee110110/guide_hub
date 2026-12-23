@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS distributor_applications (
   applicant_phone TEXT,                            -- 司机领卡：司机手机号
   material_code TEXT,                              -- 司机领卡：预生成物料卡的码
   promoter TEXT,                                   -- 司机领卡：地推员标识（H5 链接 ?p= 传入）
+  follow_token TEXT,                               -- 司机领卡：关注服务号带参二维码的 token
+  openid TEXT,                                     -- 司机领卡：关注服务号后获取的 openId（已关注则直接写入）
   reviewed_by TEXT,
   reviewed_at INTEGER,
   review_note TEXT,

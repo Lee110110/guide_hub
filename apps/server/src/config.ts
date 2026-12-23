@@ -31,6 +31,24 @@ export const config = {
   get wechatAuthMode(): 'mock' | 'wechat' {
     return process.env.WECHAT_AUTH_MODE === 'wechat' ? 'wechat' : 'mock';
   },
+  /** 服务号（公众号）模式：mock（本地模拟关注）/ wechat（带参二维码 + 事件回调 webhook） */
+  get wechatMpMode(): 'mock' | 'wechat' {
+    return process.env.WECHAT_MP_MODE === 'wechat' ? 'wechat' : 'mock';
+  },
+  get wechatMpAppId(): string {
+    return process.env.WECHAT_MP_APPID || '';
+  },
+  get wechatMpSecret(): string {
+    return process.env.WECHAT_MP_SECRET || '';
+  },
+  /** 公众号服务器配置的 Token（配置后启用签名校验） */
+  get wechatMpToken(): string {
+    return process.env.WECHAT_MP_TOKEN || '';
+  },
+  /** 对外可访问的服务端地址（mock 模式关注二维码指向此地址；手机演示需设为局域网 IP） */
+  get publicBaseUrl(): string {
+    return (process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 7100}`).replace(/\/$/, '');
+  },
   get dbFile(): string {
     return process.env.GUIDE_HUB_DB || path.join(ROOT, 'data', 'guide-hub.db');
   },

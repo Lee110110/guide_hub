@@ -36,9 +36,9 @@ export function integrationRouter(db: DB): express.Router {
   });
 
   r.post('/user-registered', (req, res) => {
-    const { userId, visitorId, openid, ts } = req.body ?? {};
+    const { userId, visitorId, openid, phone, ts } = req.body ?? {};
     if (!userId) return fail(res, 400, 40001, '参数错误');
-    ok(res, recordRegistration(db, { userId, visitorId, openid, ts }));
+    ok(res, recordRegistration(db, { userId, visitorId, openid, phone, ts }));
   });
 
   const orderPaidSchema = z.object({

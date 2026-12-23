@@ -46,6 +46,9 @@ export default function ApplicationsPage() {
                 <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>
               </Descriptions.Item>
               <Descriptions.Item label="地推员">{r.promoter || '—'}</Descriptions.Item>
+              <Descriptions.Item label="服务号关注">
+                {r.openid ? <Tag color="green">已获取 openId</Tag> : <Tag color="orange">未关注（未获取 openId，分账将无法到账）</Tag>}
+              </Descriptions.Item>
               {approve && (
                 <Descriptions.Item label="通过后">
                   创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）
@@ -142,6 +145,11 @@ export default function ApplicationsPage() {
               r.material_code ? <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code}</span> : '—',
           },
           { title: '地推员', dataIndex: 'promoter', width: 100, render: (v: any) => v || '—' },
+          {
+            title: '服务号关注', width: 100,
+            render: (_: any, r: any) =>
+              r.type !== 'driver' ? '—' : r.openid ? <Tag color="green">已关注</Tag> : <Tag color="orange">未关注</Tag>,
+          },
           {
             title: '当前身份', width: 90,
             render: (_: any, r: any) =>

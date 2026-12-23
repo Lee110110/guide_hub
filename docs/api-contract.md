@@ -112,18 +112,24 @@
 
 ## 三、公开接口 /api/public（免登录）
 
-- `POST /apply-card` `{name, phone, materialCode, promoter?}` → 地推员 H5 司机领卡登记 `{id, status: 'pending'}`；进入【申请审批】等待审核
+- `POST /apply-card` `{name, phone, materialCode, promoter?}` → 地推员 H5 司机领卡登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
   - 校验：姓名≥2 字、11 位手机号、物料码存在且未关联/未作废、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
+- `GET /follow-qr?token=<followToken>` → `{bound: false, mode: 'mock'|'wechat', qrUrl}` 关注服务号二维码（已关注返回 `{bound: true}`）
+- `GET /apply-status?token=<followToken>` → `{status, openidBound}`（H5 轮询用）
+- `GET /mock-follow-qr.png?token=`（mock 模式：模拟关注二维码 PNG）
+- `GET /mock-follow?token=`（mock 模式：模拟已关注，回写 mock openId 并返回 HTML）
+- `GET /wechat/mp-callback?signature&timestamp&nonce&echostr`（公众号 URL 验证，原样返回 echostr）
+- `POST /wechat/mp-callback`（公众号事件 XML：subscribe / SCAN，EventKey `qrscene_apply_<token>` / `apply_<token>` → 按 token 回写 openId；配置 WECHAT_MP_TOKEN 后启用签名校验）
 
 ## 四、听着游对接 /api/integration（X-Api-Key）
 
 | 端点 | 时机 | 说明 |
 |---|---|---|
 | `POST /scan` `{code, visitorId, codeType: material\|invite, ts?}` | 扫码进入 | 记原始扫码事件（区分双码） |
-| `POST /bind` `{userId, materialCode, visitorId?}` | 扫物料码 | 建立购买归属（锁客期内计佣；已有归属按首次保留） |
+| `POST /bind` `{userId, materialCode, visitorId?}` | 扫物料码 | 建立购买归属（锁客期内计佣；已有归属按首次保留；**不能绑定自己的物料码**——同 userId 或同手机号） |
 | `POST /distributor-bind` `{userId, inviteCode}` | 扫邀请码 | 成为该一级的二级（永久；仅一级的邀请码有效） |
-| `POST /user-registered` `{userId, visitorId?, openid?, ts?}` | 注册成功 | 幂等；**openid 为分账接收方必需** |
-| `POST /order-paid` `{orderNo, transactionId, userId, orderType, goodsName?, scenicName?, paidFen, channel?, paidAt?, benefitOpened?, channelSettled?}` | 支付回调 | 幂等；落快照并按角色规则计佣；**transactionId 为分账指令必填** |
+| `POST /user-registered` `{userId, visitorId?, openid?, phone?, ts?}` | 注册成功 | 幂等；**openid 为分账接收方必需**；**phone 可选**（用于识别分佣用户自购） |
+| `POST /order-paid` `{orderNo, transactionId, userId, orderType, goodsName?, scenicName?, paidFen, channel?, paidAt?, benefitOpened?, channelSettled?}` | 支付回调 | 幂等；落快照并按角色规则计佣；**自购规则**：买家本人是分佣用户（本 userId 或手机号匹配本地分佣用户）且无指向他人的购买归属 → 本人不拿 L1，有分销上级时上级拿 L2（commissionNo 为 -L2），无上级则「自购不计佣」 |
 | `POST /order-benefit-opened` / `order-channel-settled` / `order-listen-started` `{orderNo}` | 各标记事件 | 触发结算评估/推荐质量口径 |
 | `POST /order-refund` `{orderNo, type, refundFen, reason}` | 退款成功 | 冻结+整单撤销+分账回退 |
 | `GET /order/:orderNo` | 归属核对 | 订单归属与佣金 |

@@ -30,17 +30,18 @@ function uniqueCode(db: DB, column: string): string {
 
 export function ensureUser(
   db: DB,
-  input: { userId: string; openid?: string; name?: string; ts?: number }
+  input: { userId: string; openid?: string; name?: string; phone?: string; ts?: number }
 ): void {
   const existing = db.prepare('SELECT * FROM users WHERE user_id = ?').get(input.userId) as any;
   if (!existing) {
     db.prepare(
-      `INSERT INTO users (user_id, openid, name, invite_code, material_code, registered_at, created_at)
-       VALUES (?,?,?,?,?,?,?)`
+      `INSERT INTO users (user_id, openid, name, phone, invite_code, material_code, registered_at, created_at)
+       VALUES (?,?,?,?,?,?,?,?)`
     ).run(
       input.userId,
       input.openid ?? null,
       input.name ?? null,
+      input.phone ?? null,
       uniqueCode(db, 'invite_code'),
       uniqueCode(db, 'material_code'),
       input.ts ?? nowTs(),
@@ -52,6 +53,7 @@ export function ensureUser(
   const params: unknown[] = [];
   if (input.openid && !existing.openid) { patch.push('openid = ?'); params.push(input.openid); }
   if (input.name && !existing.name) { patch.push('name = ?'); params.push(input.name); }
+  if (input.phone && !existing.phone) { patch.push('phone = ?'); params.push(input.phone); }
   if (patch.length) {
     db.prepare(`UPDATE users SET ${patch.join(', ')} WHERE user_id = ?`).run(...params, input.userId);
   }
@@ -104,6 +106,13 @@ export function bindBuyer(
   const owner = getUserByMaterialCode(db, input.materialCode);
   if (!owner) return { created: false, binding: null, reason: '无效的物料码' };
   if (!owner.distributor_tier) return { created: false, binding: null, reason: '物料码主人不是分佣用户' };
+  // 不能绑定自己：同一 userId，或手机号相同（司机小程序身份与本地分佣用户编号不同，按手机号识别）
+  const buyer = getUser(db, input.userId);
+  if (owner.user_id === input.userId || (buyer?.phone && owner.phone && buyer.phone === owner.phone)) {
+    db.prepare("INSERT INTO binding_attempts (user_id, inviter_user_id, binding_type, result, detail, created_at) VALUES (?,?,?,?,?,?)")
+      .run(input.userId, owner.user_id, 'buyer', 'rejected', '不能绑定自己的物料码（自购不绑定）', nowTs());
+    return { created: false, binding: null, reason: '不能绑定自己的物料码' };
+  }
 
   // 清理过期绑定
   const expired = db
@@ -253,9 +262,9 @@ export function cleanExpiredBindings(db: DB): number {
 
 export function recordRegistration(
   db: DB,
-  input: { userId: string; visitorId?: string; openid?: string; ts?: number }
+  input: { userId: string; visitorId?: string; openid?: string; phone?: string; ts?: number }
 ): { duplicate?: boolean } {
-  ensureUser(db, { userId: input.userId, openid: input.openid, ts: input.ts });
+  ensureUser(db, { userId: input.userId, openid: input.openid, phone: input.phone, ts: input.ts });
   const existing = db.prepare('SELECT * FROM registration_events WHERE user_id = ?').get(input.userId);
   if (existing) return { duplicate: true };
   const binding = db
