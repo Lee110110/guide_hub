@@ -17,6 +17,8 @@ export default function UserDetailPage() {
   const [roles, setRoles] = useState<any[]>([]);
   const [roleInput, setRoleInput] = useState<string | undefined>();
   const [savingRole, setSavingRole] = useState(false);
+  const [tierInput, setTierInput] = useState<string | undefined>();
+  const [savingTier, setSavingTier] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [resetting, setResetting] = useState(false);
   const { message, modal } = AntApp.useApp();
@@ -27,6 +29,7 @@ export default function UserDetailPage() {
       const r = await api('GET', `/api/admin/users/${encodeURIComponent(userId!)}`);
       setData(r);
       setRoleInput(r.user?.role_name ?? undefined);
+      setTierInput(r.user?.distributor_tier ?? undefined);
     } catch (e: any) {
       message.error(e.message);
     } finally {
@@ -37,6 +40,21 @@ export default function UserDetailPage() {
     load();
     api('GET', '/api/admin/roles').then(setRoles).catch(() => {});
   }, [userId]);
+
+  // ---- 分佣身份（二级 ↔ 一级） ----
+  const saveTier = async () => {
+    if (!tierInput) return message.warning('请选择身份');
+    setSavingTier(true);
+    try {
+      const u = await api('PATCH', `/api/admin/users/${encodeURIComponent(userId!)}/tier`, { tier: tierInput });
+      message.success(`身份已调整为${TIER_TEXT[u.distributor_tier]?.text ?? tierInput}${u.role_name ? `（角色：${u.role_name}）` : ''}`);
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setSavingTier(false);
+    }
+  };
 
   // ---- 工作台账号 ----
   const openCreateAccount = () => {
@@ -196,6 +214,44 @@ export default function UserDetailPage() {
             }
           </Descriptions.Item>
         </Descriptions>
+      </Card>
+
+      <Card title="分佣身份" size="small" style={{ marginTop: 16 }}>
+        {data.user.distributor_tier ? (
+          <Space wrap>
+            <Select
+              style={{ width: 200 }}
+              value={tierInput}
+              onChange={setTierInput}
+              options={[
+                { value: 'l2', label: '二级分佣用户' },
+                { value: 'l1', label: '一级分佣用户' },
+              ]}
+            />
+            <Popconfirm
+              title={`确认将身份调整为「${TIER_TEXT[tierInput ?? '']?.text ?? ''}」？`}
+              description="二级→一级后立即可用邀请码发展二级下线；默认角色随层级切换（自定义角色保留）；已产生的佣金不变。"
+              onConfirm={saveTier}
+              disabled={!tierInput || tierInput === data.user.distributor_tier}
+            >
+              <Button
+                type="primary"
+                loading={savingTier}
+                disabled={!tierInput || tierInput === data.user.distributor_tier}
+              >
+                保存身份
+              </Button>
+            </Popconfirm>
+            <span style={{ color: '#999', fontSize: 12 }}>
+              当前：{tier ? tier.text : '—'}。手动调整身份无需走申请审批（仍会留痕）；默认角色随层级自动切换为
+              l1_default / l2_default
+            </span>
+          </Space>
+        ) : (
+          <span style={{ color: '#999', fontSize: 13 }}>
+            普通用户无分佣身份——需用户提交申请并审批通过成为分佣用户后，才可调整身份。
+          </span>
+        )}
       </Card>
 
       <Card title="计佣角色分配" size="small" style={{ marginTop: 16 }}>

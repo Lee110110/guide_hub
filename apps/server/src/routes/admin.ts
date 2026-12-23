@@ -24,7 +24,7 @@ import {
 } from '../domain/commissions.js';
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
-import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole, listRoles, listRules, getRule, createRule, updateRule, deleteRule, bindRule } from '../domain/distributors.js';
+import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole, assignUserTier, listRoles, listRules, getRule, createRule, updateRule, deleteRule, bindRule } from '../domain/distributors.js';
 import { createBatch, listBatches, listCards, getCardById, voidCard, renderCardSvg, batchCardsZip, exportCardsZip } from '../domain/materialCards.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
@@ -175,6 +175,24 @@ export function adminRouter(db: DB): express.Router {
       logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'user.role', String(req.params.userId), {
         from: before?.role_name ?? null,
         to: roleName,
+      });
+      ok(res, u);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // 调整分佣身份（二级 ↔ 一级；普通用户需先走申请审批）
+  r.patch('/users/:userId/tier', (req, res) => {
+    const tier = String(req.body?.tier ?? '');
+    if (tier !== 'l1' && tier !== 'l2') return fail(res, 400, 40001, 'tier 须为 l1 或 l2');
+    const before = getUser(db, String(req.params.userId));
+    try {
+      const u = assignUserTier(db, String(req.params.userId), tier);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'user.tier', String(req.params.userId), {
+        from: before?.distributor_tier ?? null,
+        to: tier,
+        role: u.role_name,
       });
       ok(res, u);
     } catch (e: any) {

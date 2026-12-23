@@ -179,6 +179,23 @@ export function getRatesForRole(db: DB, roleName: string | null, orderType?: str
   };
 }
 
+/** 管理员调整分佣身份（l1 ↔ l2）：二级→一级立即获得一级能力（邀请码可发展二级下线）；
+ *  默认角色随层级切换（l1_default / l2_default），自定义角色保留；已产生的佣金不变 */
+export function assignUserTier(db: DB, userId: string, tier: 'l1' | 'l2'): any {
+  const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as any;
+  if (!user) throw new Error('用户不存在');
+  if (!user.distributor_tier) throw new Error('该用户是普通用户——需通过申请审批成为分佣用户后再调整身份');
+  if (user.distributor_tier === tier) throw new Error('身份未变化');
+  const fromDefault = user.distributor_tier === 'l1' ? 'l1_default' : 'l2_default';
+  const toDefault = tier === 'l1' ? 'l1_default' : 'l2_default';
+  let roleName = user.role_name;
+  if ((!roleName || roleName === fromDefault) && getRole(db, toDefault)) {
+    roleName = toDefault;
+  }
+  db.prepare('UPDATE users SET distributor_tier = ?, role_name = ? WHERE user_id = ?').run(tier, roleName, userId);
+  return db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId);
+}
+
 /** 管理员给分佣用户分配/变更计佣角色（新订单起按新角色比例计佣，历史佣金不变） */
 export function assignUserRole(db: DB, userId: string, roleName: string): any {
   const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as any;
