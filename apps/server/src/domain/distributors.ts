@@ -244,7 +244,7 @@ export function createApplication(db: DB, input: {
   return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
 }
 
-/** 司机领卡申请（地推员 H5 公开提交）：姓名 + 手机号 + 预印卡上的物料码 */
+/** 司机领卡申请（地推员 H5 公开提交）：用户名 + 手机号（短信验证码校验在路由层）+ 预印卡上的兑换码 */
 export function createDriverApplication(db: DB, input: {
   name: string; phone: string; materialCode: string; promoter?: string;
 }): any {
@@ -253,16 +253,16 @@ export function createDriverApplication(db: DB, input: {
   const materialCode = String(input.materialCode ?? '').trim();
   if (name.length < 2) throw new Error('请填写用户名（至少 2 个字）');
   if (!/^1\d{10}$/.test(phone)) throw new Error('请填写正确的 11 位手机号');
-  if (!materialCode) throw new Error('请填写物料卡上的物料码');
+  if (!materialCode) throw new Error('请填写卡片上的兑换码');
   const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(materialCode) as any;
-  if (!card) throw new Error('物料码不存在，请核对卡片上的物料码');
-  if (card.status === 'claimed') throw new Error('该物料码已被关联');
-  if (card.status === 'disabled') throw new Error('该物料码已作废');
-  // 防重复提交：同手机号或同物料码已有待审核申请
+  if (!card) throw new Error('兑换码不存在，请核对卡片上的兑换码');
+  if (card.status === 'claimed') throw new Error('该兑换码已被关联');
+  if (card.status === 'disabled') throw new Error('该兑换码已作废');
+  // 防重复提交：同手机号或同兑换码已有待审核申请
   const pend = db
     .prepare("SELECT * FROM distributor_applications WHERE type = 'driver' AND status = 'pending' AND (applicant_phone = ? OR material_code = ?)")
     .get(phone, materialCode) as any;
-  if (pend) throw new Error(pend.applicant_phone === phone ? '该手机号已有待审核的申请，请耐心等待' : '该物料码已有待审核的申请');
+  if (pend) throw new Error(pend.applicant_phone === phone ? '该手机号已有待审核的申请，请耐心等待' : '该兑换码已有待审核的申请');
 
   const followToken = randCode(12);
   const info = db.prepare(

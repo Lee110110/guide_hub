@@ -114,8 +114,9 @@
 
 ## 三、公开接口 /api/public（免登录）
 
-- `POST /apply-card` `{name, phone, materialCode, promoter?}` → 地推员 H5 司机领卡登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
-  - 校验：姓名≥2 字、11 位手机号、物料码存在且未关联/未作废、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
+- `POST /sms-code` `{phone}` → 发送短信验证码（6 位，10 分钟有效，60 秒冷却；mock 模式响应含 `mockCode` 便于联调；`SMS_MODE=provider` 接短信服务商）
+- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记卡 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
+  - 校验：短信验证码（一次性，验证后失效）、用户名≥2 字、11 位手机号、兑换码存在且未关联/未作废、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
 - `GET /follow-qr?token=<followToken>` → `{bound: false, mode: 'mock'|'wechat', qrUrl}` 关注服务号二维码（已关注返回 `{bound: true}`）
 - `GET /apply-status?token=<followToken>` → `{status, openidBound}`（H5 轮询用）
 - `GET /mock-follow-qr.png?token=`（mock 模式：模拟关注二维码 PNG）

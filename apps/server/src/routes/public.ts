@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import type { DB } from '../db.js';
 import { ok, fail } from '../auth.js';
 import { createDriverApplication, bindDriverOpenid } from '../domain/distributors.js';
+import { sendSmsCode, verifySmsCode, clearSmsCode } from '../domain/smsAdapter.js';
 import { getFollowQrImageUrl, parseFollowScene, verifySignature, xmlField } from '../domain/wechatMpAdapter.js';
 import { config } from '../config.js';
 
@@ -25,13 +26,30 @@ export function publicRouter(db: DB): express.Router {
   const r = express.Router();
   r.use(express.json());
 
+  // ---- 短信验证码（mock 模式验证码随响应返回，便于联调；provider 模式接短信服务商） ----
+  r.post('/sms-code', (req, res) => {
+    const ip = req.ip || 'unknown';
+    if (!allow(ip)) return fail(res, 429, 42901, '请求过于频繁，请稍后再试');
+    const phone = String(req.body?.phone ?? '').trim();
+    if (!/^1\d{10}$/.test(phone)) return fail(res, 400, 40001, '请填写正确的 11 位手机号');
+    try {
+      ok(res, sendSmsCode(phone));
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
   // ---- 司机领卡登记 ----
   r.post('/apply-card', (req, res) => {
     const ip = req.ip || 'unknown';
     if (!allow(ip)) return fail(res, 429, 42901, '提交过于频繁，请稍后再试');
-    const { name, phone, materialCode, promoter } = req.body ?? {};
+    const { name, phone, materialCode, promoter, smsCode } = req.body ?? {};
+    if (!smsCode || !verifySmsCode(String(phone ?? '').trim(), String(smsCode))) {
+      return fail(res, 400, 40001, '短信验证码错误或已过期，请重新获取');
+    }
     try {
       const app = createDriverApplication(db, { name, phone, materialCode, promoter });
+      clearSmsCode(String(phone ?? '').trim()); // 验证通过即失效
       ok(res, { id: app.id, status: app.status, followToken: app.follow_token });
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
