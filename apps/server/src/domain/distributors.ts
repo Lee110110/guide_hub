@@ -1,6 +1,7 @@
 // 分佣角色/规则域：角色（身份实体）绑定规则（费率实体）；申请/审批
 import type { DB } from '../db.js';
-import { nowTs } from '../config.js';
+import { nowTs, randCode } from '../config.js';
+import { createAccount, getAccountByUsername } from './accounts.js';
 
 export interface DistributorRole {
   role_name: string;
@@ -223,21 +224,110 @@ export function createApplication(db: DB, input: {
   return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
 }
 
+/** 司机领卡申请（地推员 H5 公开提交）：姓名 + 手机号 + 预印卡上的物料码 */
+export function createDriverApplication(db: DB, input: {
+  name: string; phone: string; materialCode: string; promoter?: string;
+}): any {
+  const name = String(input.name ?? '').trim();
+  const phone = String(input.phone ?? '').trim();
+  const materialCode = String(input.materialCode ?? '').trim();
+  if (name.length < 2) throw new Error('请填写司机姓名（至少 2 个字）');
+  if (!/^1\d{10}$/.test(phone)) throw new Error('请填写正确的 11 位手机号');
+  if (!materialCode) throw new Error('请填写物料卡上的物料码');
+  const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(materialCode) as any;
+  if (!card) throw new Error('物料码不存在，请核对卡片上的物料码');
+  if (card.status === 'claimed') throw new Error('该物料码已被关联');
+  if (card.status === 'disabled') throw new Error('该物料码已作废');
+  // 防重复提交：同手机号或同物料码已有待审核申请
+  const pend = db
+    .prepare("SELECT * FROM distributor_applications WHERE type = 'driver' AND status = 'pending' AND (applicant_phone = ? OR material_code = ?)")
+    .get(phone, materialCode) as any;
+  if (pend) throw new Error(pend.applicant_phone === phone ? '该手机号已有待审核的申请，请耐心等待' : '该物料码已有待审核的申请');
+
+  const info = db.prepare(
+    `INSERT INTO distributor_applications (user_id, type, applied_tier, status, reason, applicant_name, applicant_phone, material_code, promoter, created_at)
+     VALUES ('', 'driver', 'l2', 'pending', '', ?, ?, ?, ?, ?)`
+  ).run(name, phone, materialCode, String(input.promoter ?? '').trim().slice(0, 64), nowTs());
+  return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
 export function reviewApplication(db: DB, id: number, approve: boolean, note: string, reviewer: string): any {
   const app = db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(id) as any;
   if (!app) throw new Error('申请不存在');
   if (app.status !== 'pending') throw new Error('该申请已处理');
 
-  db.prepare(
-    "UPDATE distributor_applications SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?"
-  ).run(approve ? 'approved' : 'rejected', reviewer, nowTs(), note, id);
+  const now = nowTs();
+  const run = db.transaction(() => {
+    let driverAccount: { username: string; initialPassword: string } | null = null;
+    let createdUserId: string | null = null;
 
-  if (approve) {
-    // 升级为一级
-    db.prepare("UPDATE users SET distributor_tier = 'l1', role_name = COALESCE(role_name, 'l1_default') WHERE user_id = ?")
-      .run(app.user_id);
-  }
-  return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(id);
+    if (approve && app.type === 'driver') {
+      // ---- 司机领卡审批通过：建用户 + 关联物料码 + 二级身份 + 工作台账号 ----
+      const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(app.material_code) as any;
+      if (!card) throw new Error('物料卡不存在');
+      if (card.status === 'claimed') throw new Error('该物料卡已被其他用户关联');
+      if (card.status === 'disabled') throw new Error('该物料卡已作废');
+
+      const phone = app.applicant_phone as string;
+      if (db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone)) {
+        throw new Error('该手机号已存在分佣用户，请勿重复创建');
+      }
+      // 本地用户编号：c- 前缀，避免与听着游用户编号冲突
+      let userId = '';
+      for (;;) {
+        const c = `c-${randCode(6)}`;
+        if (!db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(c)) { userId = c; break; }
+      }
+      let inviteCode = '';
+      for (;;) {
+        const code = randCode(8);
+        if (!db.prepare('SELECT 1 FROM users WHERE invite_code = ?').get(code)) { inviteCode = code; break; }
+      }
+      db.prepare(
+        `INSERT INTO users (user_id, name, phone, invite_code, material_code, distributor_tier, role_name, cooperation_status, registered_at, created_at)
+         VALUES (?,?,?,?,?, 'l2', 'l2_default', 'active', ?, ?)`
+      ).run(userId, app.applicant_name || phone, phone, inviteCode, card.code, now, now);
+      db.prepare('INSERT OR IGNORE INTO user_balances (user_id, updated_at) VALUES (?, ?)').run(userId, now);
+      db.prepare("UPDATE material_cards SET status = 'claimed', owner_user_id = ?, claimed_at = ? WHERE id = ?")
+        .run(userId, now, card.id);
+
+      // promoter 是某个一级分佣用户的 userId 时，自动建立分销关系（司机挂在其名下拿 L2 位佣金）
+      if (app.promoter) {
+        const up = db.prepare('SELECT * FROM users WHERE user_id = ?').get(app.promoter) as any;
+        if (up && up.distributor_tier === 'l1') {
+          db.prepare(
+            `INSERT INTO bindings (user_id, inviter_user_id, binding_type, source_type, source_ref, first_source_at, bound_at, created_at)
+             VALUES (?,?, 'distributor', 'manual', ?, ?, ?, ?)`
+          ).run(userId, up.user_id, `地推领卡（${app.promoter}）`, now, now, now);
+        }
+      }
+
+      // 工作台账号：登录名默认手机号（被占用则回退 userId）
+      const username = getAccountByUsername(db, phone) ? userId : phone;
+      const acc = createAccount(db, { userId, username });
+      driverAccount = { username: acc.account.username, initialPassword: acc.initialPassword };
+      createdUserId = userId;
+
+      db.prepare(
+        "UPDATE distributor_applications SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ?, user_id = ? WHERE id = ?"
+      ).run(reviewer, now, note, userId, id);
+    } else {
+      db.prepare(
+        "UPDATE distributor_applications SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?"
+      ).run(approve ? 'approved' : 'rejected', reviewer, now, note, id);
+      if (approve) {
+        // 升级为一级（new/upgrade 申请）
+        db.prepare("UPDATE users SET distributor_tier = 'l1', role_name = COALESCE(role_name, 'l1_default') WHERE user_id = ?")
+          .run(app.user_id);
+      }
+    }
+    return { driverAccount, createdUserId };
+  });
+  const extra = run();
+  return {
+    ...(db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(id) as any),
+    driverAccount: extra.driverAccount,
+  };
 }
 
 export function listApplications(db: DB, status?: string): any[] {

@@ -88,6 +88,14 @@ function migrate(db: DB): void {
   if (hasTable('distributor_roles') && !hasColumn('distributor_roles', 'rule_id')) {
     db.exec('ALTER TABLE distributor_roles ADD COLUMN rule_id INTEGER');
   }
+  // 申请表补司机领卡列（存量库升级）
+  if (hasTable('distributor_applications')) {
+    for (const col of ['applicant_name', 'applicant_phone', 'material_code', 'promoter']) {
+      if (!hasColumn('distributor_applications', col)) {
+        db.exec(`ALTER TABLE distributor_applications ADD COLUMN ${col} TEXT`);
+      }
+    }
+  }
   // ---- 导游层合并迁移：guides/guide_accounts → workbench_accounts + users ----
   if (hasTable('guides')) {
     const now = Date.now();

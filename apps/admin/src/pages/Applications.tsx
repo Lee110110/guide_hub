@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Table, Tag, Button, App as AntApp, Alert, Modal, Input, Segmented, Descriptions } from 'antd';
+import { Table, Tag, Button, App as AntApp, Alert, Input, Segmented, Descriptions } from 'antd';
 import { api, ts2str } from '../api';
 
-// 申请审批：一级分佣用户申请 / 二级升级申请
+const TYPE_TEXT: Record<string, { label: string; color: string }> = {
+  new: { label: '直接申请', color: 'blue' },
+  upgrade: { label: '二级升级', color: 'purple' },
+  driver: { label: '司机领卡', color: 'cyan' },
+};
+
+// 申请审批：一级申请 / 二级升级申请 / 司机领卡申请（地推员 H5 提交）
 export default function ApplicationsPage() {
   const [rows, setRows] = useState<any[]>([]);
   const [status, setStatus] = useState<string>('pending');
@@ -20,15 +26,33 @@ export default function ApplicationsPage() {
   };
   useEffect(() => { load(); }, [status]);
 
+  const displayName = (r: any) => r.applicant_name || r.name || r.user_id || '—';
+
   const review = (r: any, approve: boolean) => {
-    const title = approve
-      ? `通过「${r.name || r.user_id}」的${r.type === 'upgrade' ? '升级' : '一级分佣'}申请？`
-      : `拒绝该申请？`;
+    const typeLabel =
+      r.type === 'driver' ? '司机领卡' : r.type === 'upgrade' ? '升级' : '一级分佣';
+    const title = approve ? `通过「${displayName(r)}」的${typeLabel}申请？` : `拒绝「${displayName(r)}」的${typeLabel}申请？`;
     let note = '';
     modal.confirm({
       title,
+      width: 520,
       content: (
         <div style={{ marginTop: 8 }}>
+          {r.type === 'driver' && (
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label="司机姓名">{r.applicant_name || '—'}</Descriptions.Item>
+              <Descriptions.Item label="手机号">{r.applicant_phone || '—'}</Descriptions.Item>
+              <Descriptions.Item label="物料码">
+                <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="地推员">{r.promoter || '—'}</Descriptions.Item>
+              {approve && (
+                <Descriptions.Item label="通过后">
+                  创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+          )}
           {r.type === 'upgrade' && (
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="当前身份">{r.distributor_tier === 'l2' ? '二级分佣用户' : '普通用户'}</Descriptions.Item>
@@ -44,8 +68,26 @@ export default function ApplicationsPage() {
       okButtonProps: approve ? { type: 'primary' } : { danger: true },
       onOk: async () => {
         try {
-          await api('POST', `/api/admin/applications/${r.id}/${approve ? 'approve' : 'reject'}`, { note });
-          message.success(approve ? '已通过' : '已拒绝');
+          const out = await api('POST', `/api/admin/applications/${r.id}/${approve ? 'approve' : 'reject'}`, { note });
+          if (approve && out?.driverAccount) {
+            modal.success({
+              title: '已通过，司机分佣用户已创建',
+              width: 460,
+              content: (
+                <div style={{ lineHeight: 1.9 }}>
+                  <div>用户编号：<b>{out.user_id}</b>（已关联物料码 <b>{out.material_code}</b>）</div>
+                  <div>工作台登录名：<b>{out.driverAccount.username}</b></div>
+                  <div>
+                    初始密码：<b style={{ color: '#fa541c' }}>{out.driverAccount.initialPassword}</b>
+                    <div style={{ color: '#999', fontSize: 12 }}>仅本次展示，请转交司机；首次登录需修改密码。</div>
+                  </div>
+                </div>
+              ),
+              okText: '知道了',
+            });
+          } else {
+            message.success(approve ? '已通过' : '已拒绝');
+          }
           load();
         } catch (e: any) {
           message.error(e.message);
@@ -58,7 +100,7 @@ export default function ApplicationsPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="一级分佣用户需申请+审批。二级用户达订单数阈值后自动发起升级申请。通过后用户身份从二级变更为一级。"
+        message="三类申请：一级分佣申请（用户在工作台提交）、二级升级申请（达订单数阈值后提交）、司机领卡申请（地推员 H5 提交：姓名+手机号+物料码）。司机领卡通过后自动创建二级分佣用户、关联物料码并开通工作台账号——初始密码仅在通过时展示一次。"
       />
       <Segmented
         options={[
@@ -78,20 +120,37 @@ export default function ApplicationsPage() {
         pagination={{ pageSize: 20 }}
         columns={[
           { title: 'ID', dataIndex: 'id', width: 50 },
-          { title: '用户编号', dataIndex: 'user_id', width: 120 },
-          { title: '姓名', dataIndex: 'name', width: 80, render: (v: any) => v || '—' },
           {
             title: '申请类型', dataIndex: 'type', width: 100,
-            render: (t: string) => t === 'upgrade'
-              ? <Tag color="purple">二级升级</Tag>
-              : <Tag color="blue">直接申请</Tag>,
+            render: (t: string) => <Tag color={TYPE_TEXT[t]?.color}>{TYPE_TEXT[t]?.label ?? t}</Tag>,
           },
           {
-            title: '当前身份', dataIndex: 'distributor_tier', width: 100,
-            render: (t: string) => t === 'l1' ? '一级' : t === 'l2' ? '二级' : '普通用户',
+            title: '用户编号', dataIndex: 'user_id', width: 110,
+            render: (v: string) => v || <span style={{ color: '#999' }}>待创建</span>,
+          },
+          {
+            title: '姓名', width: 90,
+            render: (_: any, r: any) => r.applicant_name || r.name || '—',
+          },
+          {
+            title: '手机号', width: 120,
+            render: (_: any, r: any) => r.applicant_phone || '—',
+          },
+          {
+            title: '物料码', width: 130,
+            render: (_: any, r: any) =>
+              r.material_code ? <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code}</span> : '—',
+          },
+          { title: '地推员', dataIndex: 'promoter', width: 100, render: (v: any) => v || '—' },
+          {
+            title: '当前身份', width: 90,
+            render: (_: any, r: any) =>
+              r.type === 'driver'
+                ? '普通用户'
+                : r.distributor_tier === 'l1' ? '一级' : r.distributor_tier === 'l2' ? '二级' : '普通用户',
           },
           { title: '订单数', dataIndex: 'order_count', width: 70, render: (v: any) => v ?? '—' },
-          { title: '申请理由', dataIndex: 'reason', ellipsis: true },
+          { title: '申请理由', dataIndex: 'reason', ellipsis: true, render: (v: any) => v || '—' },
           {
             title: '状态', dataIndex: 'status', width: 80,
             render: (s: string) =>

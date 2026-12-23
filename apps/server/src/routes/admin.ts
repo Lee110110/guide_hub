@@ -25,6 +25,7 @@ import {
 import { overview, perUserTable, dailyVisitors, userStats, resolveRange } from '../domain/stats.js';
 import { config, nowTs, money } from '../config.js';
 import { createRole, updateRole, deleteRole, reviewApplication, assignUserRole, listRoles, listRules, getRule, createRule, updateRule, deleteRule, bindRule } from '../domain/distributors.js';
+import { createBatch, listBatches, listCards, getCardById, voidCard, renderCardSvg, batchCardsZip } from '../domain/materialCards.js';
 import { getSetting, setSetting, getAllSettings, getLockInDays } from '../domain/settings.js';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -520,6 +521,67 @@ export function adminRouter(db: DB): express.Router {
       const out = bindRule(db, Number(req.params.id), roleNames.map(String));
       logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'rule.bind', String(req.params.id), { roleNames });
       ok(res, out);
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // ---------- 物料卡（预生成码池） ----------
+  r.get('/material-cards/batches', (_req, res) => {
+    ok(res, listBatches(db));
+  });
+
+  r.post('/material-cards/batches', (req, res) => {
+    const { title, count, note } = req.body ?? {};
+    try {
+      const out = createBatch(db, { title, count, note, createdBy: req.adminAuth!.username });
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.batch_create', String(out.batch.id), {
+        title,
+        count,
+      });
+      ok(res, { batch: out.batch, count: out.codes.length, codes: out.codes });
+    } catch (e: any) {
+      fail(res, 400, 40002, e.message);
+    }
+  });
+
+  // 批次 zip 下载（每张卡一个 SVG + manifest.csv）
+  r.get('/material-cards/batches/:batchId/cards.zip', async (req, res) => {
+    try {
+      const { buffer, filename } = await batchCardsZip(db, Number(req.params.batchId));
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+      res.send(buffer);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.export_zip', String(req.params.batchId), {
+        size: buffer.length,
+      });
+    } catch (e: any) {
+      fail(res, 404, 40401, e.message);
+    }
+  });
+
+  r.get('/material-cards', (req, res) => {
+    ok(res, listCards(db, {
+      batchId: req.query.batchId ? Number(req.query.batchId) : undefined,
+      status: (req.query.status as string) || undefined,
+    }));
+  });
+
+  // 单张卡片 SVG（二维码 + 物料码字符串）
+  r.get('/material-cards/:id/card.svg', async (req, res) => {
+    const card = getCardById(db, Number(req.params.id));
+    if (!card) return fail(res, 404, 40401, '物料卡不存在');
+    const svg = await renderCardSvg(card.code);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="card-${card.code}.svg"`);
+    res.send(svg);
+  });
+
+  r.post('/material-cards/:id/void', (req, res) => {
+    try {
+      const card = voidCard(db, Number(req.params.id), req.adminAuth!.username);
+      logAudit(db, req.adminAuth!.username, req.adminAuth!.role, 'cards.void', String(req.params.id), { code: card.code });
+      ok(res, card);
     } catch (e: any) {
       fail(res, 400, 40002, e.message);
     }

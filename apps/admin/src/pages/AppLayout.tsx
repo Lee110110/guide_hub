@@ -5,6 +5,7 @@ import {
   TeamOutlined,
   IdcardOutlined,
   LinkOutlined,
+  QrcodeOutlined,
   PercentageOutlined,
   ProfileOutlined,
   CustomerServiceOutlined,
@@ -30,6 +31,7 @@ export default function AppLayout() {
   const menus = [
     { key: '/', icon: <DashboardOutlined />, label: '概览' },
     { key: '/users', icon: <TeamOutlined />, label: '分佣用户' },
+    { key: '/material-cards', icon: <QrcodeOutlined />, label: '物料卡' },
     { key: '/attribution', icon: <LinkOutlined />, label: '归属查询' },
     { key: '/roles', icon: <IdcardOutlined />, label: '角色管理' },
     { key: '/rules', icon: <PercentageOutlined />, label: '规则管理' },

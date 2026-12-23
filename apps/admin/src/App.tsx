@@ -17,6 +17,7 @@ import AuditLogsPage from './pages/AuditLogs';
 import SettingsPage from './pages/Settings';
 import RolesPage from './pages/Roles';
 import ApplicationsPage from './pages/Applications';
+import MaterialCardsPage from './pages/MaterialCards';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -34,6 +35,7 @@ export default function App() {
           <Route index element={<OverviewPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="users/:userId" element={<UserDetailPage />} />
+          <Route path="material-cards" element={<MaterialCardsPage />} />
           <Route path="attribution" element={<AttributionPage />} />
           <Route path="rules" element={<RulesPage />} />
           <Route path="roles" element={<RolesPage />} />

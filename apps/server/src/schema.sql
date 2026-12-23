@@ -77,22 +77,49 @@ CREATE TABLE IF NOT EXISTS distributor_roles (
   updated_at INTEGER NOT NULL
 );
 
--- 分佣申请（一级申请 / 二级升级申请）
+-- 分佣申请（一级申请 / 二级升级申请 / 司机领卡申请）
 CREATE TABLE IF NOT EXISTS distributor_applications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id TEXT NOT NULL,
-  type TEXT NOT NULL,                              -- 'new'(直接申请一级) | 'upgrade'(二级升级)
+  user_id TEXT NOT NULL,                           -- 已有用户；司机领卡申请提交时为空串，审批通过后回填新用户
+  type TEXT NOT NULL,                              -- 'new'(直接申请一级) | 'upgrade'(二级升级) | 'driver'(司机领卡)
   current_tier TEXT,                               -- 申请时的身份（null | 'l2'）
   applied_tier TEXT NOT NULL DEFAULT 'l1',
   status TEXT NOT NULL DEFAULT 'pending',           -- pending | approved | rejected
   reason TEXT NOT NULL DEFAULT '',
   order_count INTEGER,                             -- 升级时的累计订单数快照
+  applicant_name TEXT,                             -- 司机领卡：司机姓名
+  applicant_phone TEXT,                            -- 司机领卡：司机手机号
+  material_code TEXT,                              -- 司机领卡：预生成物料卡的码
+  promoter TEXT,                                   -- 司机领卡：地推员标识（H5 链接 ?p= 传入）
   reviewed_by TEXT,
   reviewed_at INTEGER,
   review_note TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_app_user ON distributor_applications(user_id, status);
+
+-- 预生成物料卡批次（一次印刷一批；空数据的标题/数量/备注）
+CREATE TABLE IF NOT EXISTS material_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+-- 预生成物料卡（无主码池）：审批通过关联司机后，码写入 users.material_code，乘客扫码走现有归属链路
+CREATE TABLE IF NOT EXISTS material_cards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,                       -- 8 位物料码（与 users.material_code 同命名空间，联合查重）
+  batch_id INTEGER NOT NULL REFERENCES material_batches(id),
+  status TEXT NOT NULL DEFAULT 'unclaimed',        -- unclaimed 未关联 | claimed 已关联 | disabled 已作废
+  owner_user_id TEXT,                              -- 关联后的司机用户
+  created_at INTEGER NOT NULL,
+  claimed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_cards_batch ON material_cards(batch_id);
+CREATE INDEX IF NOT EXISTS idx_cards_owner ON material_cards(owner_user_id);
 
 -- 绑定（两种类型：distributor 分销关系 | buyer 购买归属）
 CREATE TABLE IF NOT EXISTS bindings (

@@ -41,9 +41,19 @@
 - `DELETE /rules/:id` → 删除（被角色绑定时拒绝）
 - `POST /rules/:id/bind` `{roleNames: string[]}` → 绑定到角色（覆盖所选角色的原绑定）
 
+### 物料卡（预生成码池）
+- `GET /material-cards/batches` → 批次列表（含 unclaimed_count/claimed_count/disabled_count）
+- `POST /material-cards/batches` `{title, count(1-1000), note?}` → 预生成批次 `{batch, count, codes[]}`
+- `GET /material-cards?batchId=&status=unclaimed|claimed|disabled` → 卡列表（含归属司机 name/phone）
+- `GET /material-cards/:id/card.svg` → 单张卡片 SVG（二维码 + 物料码字符串，attachment）
+- `GET /material-cards/batches/:batchId/cards.zip` → 批次 zip（N 个 SVG + manifest.csv）
+- `POST /material-cards/:id/void` → 作废（仅未关联卡）
+
 ### 申请审批
-- `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份）
-- `POST /applications/:id/approve` `{note?}` → 通过（升为一级 + 默认角色 l1_default）
+- `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份；driver 类型含 applicant_name/phone/material_code/promoter）
+- `POST /applications/:id/approve` `{note?}` → 通过：
+  - new/upgrade：升为一级 + 默认角色 l1_default
+  - **driver（司机领卡）**：创建司机用户（`c-` 前缀 userId、tier=l2、role=l2_default、material_code=卡码）+ 卡 claimed + 工作台账号 +（promoter 为一级 userId 时）建立分销关系；响应含 `user_id`、`material_code`、`driverAccount {username, initialPassword}`（**初始密码仅本次返回**）
 - `POST /applications/:id/reject` `{note?}` → 拒绝
 
 ### 归属查询与绑定管理
@@ -100,7 +110,12 @@
 - `GET /me/rules` → 当前角色绑定规则的说明（比例、锁客期、规则文本）
 - `GET /me/feedbacks` | `POST /me/feedbacks` `{category, content, orderNo?}`
 
-## 三、听着游对接 /api/integration（X-Api-Key）
+## 三、公开接口 /api/public（免登录）
+
+- `POST /apply-card` `{name, phone, materialCode, promoter?}` → 地推员 H5 司机领卡登记 `{id, status: 'pending'}`；进入【申请审批】等待审核
+  - 校验：姓名≥2 字、11 位手机号、物料码存在且未关联/未作废、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
+
+## 四、听着游对接 /api/integration（X-Api-Key）
 
 | 端点 | 时机 | 说明 |
 |---|---|---|

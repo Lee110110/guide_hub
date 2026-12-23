@@ -8,6 +8,7 @@ import OrdersPage from './pages/Orders';
 import RulesPage from './pages/Rules';
 import FeedbackPage from './pages/Feedback';
 import DistributorPage from './pages/Distributor';
+import ApplyCardPage from './pages/ApplyCard';
 import { getToken } from './api';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -20,6 +21,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/apply" element={<ApplyCardPage />} />
       <Route
         path="/"
         element={

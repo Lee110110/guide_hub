@@ -7,6 +7,7 @@ import { authMiddleware } from './auth.js';
 import { adminRouter } from './routes/admin.js';
 import { guideRouter } from './routes/guide.js';
 import { integrationRouter } from './routes/integration.js';
+import { publicRouter } from './routes/public.js';
 import { runSettlementScan } from './domain/commissions.js';
 
 export function buildApp(db: DB): express.Express {
@@ -18,6 +19,7 @@ export function buildApp(db: DB): express.Express {
   app.use('/api/integration', integrationRouter(db));
   app.use('/api/admin', adminRouter(db));
   app.use('/api/guide', guideRouter(db));
+  app.use('/api/public', publicRouter(db));
 
   // 生产构建后可由本服务直接托管前端静态资源（/admin、/guide 为 SPA 回退）
   const adminDist = path.resolve(import.meta.dirname, '../../admin/dist');
