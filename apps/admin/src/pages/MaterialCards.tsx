@@ -168,7 +168,7 @@ export default function MaterialCardsPage() {
               s === 'unclaimed' ? <Tag>未关联</Tag> : s === 'claimed' ? <Tag color="green">已关联</Tag> : <Tag color="red">已作废</Tag>,
           },
           {
-            title: '归属司机', width: 200,
+            title: '归属用户', width: 200,
             render: (_: any, r: any) =>
               r.owner_user_id ? (
                 <span>
