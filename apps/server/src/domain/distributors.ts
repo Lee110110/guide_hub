@@ -186,6 +186,9 @@ export function assignUserTier(db: DB, userId: string, tier: 'l1' | 'l2'): any {
   if (!user) throw new Error('用户不存在');
   if (!user.distributor_tier) throw new Error('该用户是普通用户——需通过申请审批成为分佣用户后再调整身份');
   if (user.distributor_tier === tier) throw new Error('身份未变化');
+  if (user.distributor_tier === 'l1' && tier === 'l2') {
+    throw new Error('一级分佣用户不可调整为二级（仅支持二级调整为一级）');
+  }
   const fromDefault = user.distributor_tier === 'l1' ? 'l1_default' : 'l2_default';
   const toDefault = tier === 'l1' ? 'l1_default' : 'l2_default';
   let roleName = user.role_name;

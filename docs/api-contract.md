@@ -23,7 +23,7 @@
 - `GET /users` → 用户列表（含 tier/role_name/cooperation_status/material_code/invite_code）
 - `GET /users/:userId` → `{user, stats, buyerBinding, distributorBinding, downlines, commissions, applications, account, statusHistory}`
 - `PATCH /users/:userId/role` `{roleName}` → 分配/变更角色（角色须启用；无层级限制；新订单起生效）
-- `PATCH /users/:userId/tier` `{tier: 'l1'|'l2'}` → 调整分佣身份（二级↔一级，免申请审批，留痕 `user.tier`）；默认角色随层级切换（l1_default/l2_default），自定义角色保留；普通用户不可调整（需走申请审批）；已产生的佣金不变
+- `PATCH /users/:userId/tier` `{tier: 'l1'|'l2'}` → 调整分佣身份（**仅支持二级 → 一级**，一级不可降级为二级；免申请审批，留痕 `user.tier`）；默认角色随层级切换（l2_default → l1_default），自定义角色保留；普通用户不可调整（需走申请审批）；已产生的佣金不变
 - `POST /users/:userId/account` `{username?}` → 开通工作台账号 `{account, initialPassword}`（**初始密码仅此一次返回**；登录名默认手机号）
 - `POST /users/:userId/account/reset-password` → `{username, initialPassword}`
 - `PATCH /users/:userId/account` `{status: enabled|disabled}` → 启停登录（停用仅不能登录，不影响计佣）

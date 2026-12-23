@@ -217,7 +217,14 @@ export default function UserDetailPage() {
       </Card>
 
       <Card title="分佣身份" size="small" style={{ marginTop: 16 }}>
-        {data.user.distributor_tier ? (
+        {data.user.distributor_tier === 'l1' ? (
+          <Space wrap>
+            {tier && <Tag color={tier.color}>{tier.text}</Tag>}
+            <span style={{ color: '#999', fontSize: 12 }}>
+              一级分佣用户不可调整为二级（仅支持二级调整为一级）
+            </span>
+          </Space>
+        ) : data.user.distributor_tier === 'l2' ? (
           <Space wrap>
             <Select
               style={{ width: 200 }}
@@ -230,7 +237,7 @@ export default function UserDetailPage() {
             />
             <Popconfirm
               title={`确认将身份调整为「${TIER_TEXT[tierInput ?? '']?.text ?? ''}」？`}
-              description="二级→一级后立即可用邀请码发展二级下线；默认角色随层级切换（自定义角色保留）；已产生的佣金不变。"
+              description="调整为一级后立即可用邀请码发展二级下线；默认角色随层级切换（自定义角色保留）；已产生的佣金不变。一级不可再降回二级。"
               onConfirm={saveTier}
               disabled={!tierInput || tierInput === data.user.distributor_tier}
             >
@@ -243,8 +250,7 @@ export default function UserDetailPage() {
               </Button>
             </Popconfirm>
             <span style={{ color: '#999', fontSize: 12 }}>
-              当前：{tier ? tier.text : '—'}。手动调整身份无需走申请审批（仍会留痕）；默认角色随层级自动切换为
-              l1_default / l2_default
+              当前：{tier ? tier.text : '—'}。二级可调整为一级（不可逆）；默认角色随层级自动切换为 l1_default
             </span>
           </Space>
         ) : (
