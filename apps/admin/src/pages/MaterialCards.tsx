@@ -113,7 +113,7 @@ export default function MaterialCardsPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="预生成无主物料码：批量下载卡片（二维码 + 物料码字符串）用于印刷；司机在【地推申请 H5】提交姓名/手机号/物料码，管理员在【申请审批】通过后，该码自动关联到司机并成为其物料码。"
+        message="预生成无主物料码：批量下载卡片（二维码 + 物料码字符串）用于印刷；用户在【地推申请 H5】提交姓名/手机号/物料码，管理员在【申请审批】通过后，该码自动关联到用户并成为其物料码。"
       />
       <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true); }}>
