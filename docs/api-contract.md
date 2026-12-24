@@ -52,7 +52,7 @@
 - `POST /material-cards/:id/void` → 作废（仅未关联卡）
 
 ### 申请审批
-- `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份；driver 类型含 applicant_name/phone/material_code/promoter）
+- `GET /applications?status=pending|approved|rejected` → 申请列表（含用户姓名/身份；driver 类型含 applicant_name/phone/material_code/code_type/promoter，并解析 `inviter_user_id`/`inviter_name`/`inviter_is_l1`——邀请人：邀请码注册 = 邀请码主人；兑换码注册 = `?p=` 指定的一级（可空））
 - `POST /applications/:id/approve` `{note?}` → 通过：
   - new/upgrade：升为一级 + 默认角色 l1_default
   - **driver（注册登记）**：创建二级用户（`c-` 前缀 userId、tier=l2、role=l2_default）+ 工作台账号；响应含 `user_id`、`code_type`、`material_code`、`driverAccount {username, initialPassword}`（**初始密码仅本次返回**）
@@ -117,7 +117,7 @@
 ## 三、公开接口 /api/public（免登录）
 
 - `POST /sms-code` `{phone}` → 发送短信验证码（6 位，10 分钟有效，60 秒冷却；mock 模式响应含 `mockCode` 便于联调；`SMS_MODE=provider` 接短信服务商）
-- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核
+- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核；`promoter` = 链接 `?p=` 的邀请人标识（可空，为一级 userId 时兑换码注册审批后挂靠其名下）
   - `materialCode` 为**兑换码或邀请码**（自动识别 `code_type`：命中 material_cards = 兑换码；否则为一级用户的邀请码）
   - 校验：短信验证码（一次性，验证后失效）、用户名≥2 字、11 位手机号、兑换码存在且未关联/未作废（或邀请码存在且主人为一级）、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
 - `GET /follow-qr?token=<followToken>` → `{bound: false, mode: 'mock'|'wechat', qrUrl}` 关注服务号二维码（已关注返回 `{bound: true}`）

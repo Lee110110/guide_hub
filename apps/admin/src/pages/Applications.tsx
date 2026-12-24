@@ -47,7 +47,15 @@ export default function ApplicationsPage() {
                 <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>{' '}
                 {isInvite ? <Tag color="blue">邀请码注册</Tag> : <Tag>兑换码注册</Tag>}
               </Descriptions.Item>
-              <Descriptions.Item label="地推员">{r.promoter || '—'}</Descriptions.Item>
+              <Descriptions.Item label="邀请人">
+                {r.type === 'driver'
+                  ? r.code_type === 'invite'
+                    ? r.inviter_name || r.inviter_user_id || '—'
+                    : r.inviter_user_id
+                      ? `${r.inviter_name || r.inviter_user_id}（审批通过后挂为其二级）`
+                      : '—（无邀请人）'
+                  : '—'}
+              </Descriptions.Item>
               <Descriptions.Item label="服务号关注">
                 {r.openid ? <Tag color="green">已获取 openId</Tag> : <Tag color="orange">未关注（未获取 openId，分账将无法到账）</Tag>}
               </Descriptions.Item>
@@ -156,7 +164,19 @@ export default function ApplicationsPage() {
                 </span>
               ) : '—',
           },
-          { title: '地推员', dataIndex: 'promoter', width: 100, render: (v: any) => v || '—' },
+          {
+            title: '邀请人', width: 140,
+            render: (_: any, r: any) => {
+              if (r.type !== 'driver') return '—';
+              if (!r.inviter_user_id) return <span style={{ color: '#999' }}>—</span>;
+              return (
+                <span>
+                  {r.inviter_name || r.inviter_user_id}
+                  {r.inviter_is_l1 ? <Tag color="gold" style={{ marginLeft: 4 }}>一级</Tag> : null}
+                </span>
+              );
+            },
+          },
           {
             title: '服务号关注', width: 100,
             render: (_: any, r: any) =>

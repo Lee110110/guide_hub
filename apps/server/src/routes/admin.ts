@@ -627,13 +627,27 @@ export function adminRouter(db: DB): express.Router {
     const status = req.query.status as string;
     const cond = status ? 'WHERE a.status = ?' : '';
     const params = status ? [status] : [];
-    ok(res, db
+    const rows = db
       .prepare(
         `SELECT a.*, u.name, u.openid, u.distributor_tier, u.role_name
          FROM distributor_applications a LEFT JOIN users u ON u.user_id = a.user_id
          ${cond} ORDER BY a.created_at DESC LIMIT 200`
       )
-      .all(...params));
+      .all(...params) as any[];
+    // 解析「邀请人」：邀请码注册 = 邀请码主人；兑换码注册 = ?p= 指定的一级（可空）
+    for (const r of rows) {
+      if (r.type !== 'driver') continue;
+      let inv: any = null;
+      if (r.code_type === 'invite') {
+        inv = db.prepare('SELECT user_id, name, distributor_tier FROM users WHERE invite_code = ?').get(r.material_code) ?? null;
+      } else if (r.promoter) {
+        inv = db.prepare('SELECT user_id, name, distributor_tier FROM users WHERE user_id = ?').get(r.promoter) ?? null;
+      }
+      r.inviter_user_id = inv?.user_id ?? null;
+      r.inviter_name = inv?.name ?? null;
+      r.inviter_is_l1 = inv?.distributor_tier === 'l1';
+    }
+    ok(res, rows);
   });
 
   r.post('/applications/:id/approve', (req, res) => {
