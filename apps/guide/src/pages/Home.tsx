@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Toast, Dialog } from 'antd-mobile';
-import { RightOutline } from 'antd-mobile-icons';
-import { api, fen2yuan, setToken } from '../api';
+import { Toast } from 'antd-mobile';
+import { api, fen2yuan } from '../api';
 
 // 分账模式钱包：佣金经微信支付分账实时打入受益人注册的微信零钱（无提现动作）
 export default function HomePage() {
@@ -49,22 +48,6 @@ export default function HomePage() {
 
   return (
     <div style={{ padding: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
-        <span
-          onClick={() =>
-            Dialog.confirm({
-              title: '退出登录？',
-              onConfirm: () => {
-                setToken(null);
-                nav('/login', { replace: true });
-              },
-            })
-          }
-          style={{ color: '#999', fontSize: 12, padding: '2px 8px' }}
-        >
-          退出登录
-        </span>
-      </div>
       <div style={{ background: 'linear-gradient(135deg,#ff7a2f,#ff9a52)', borderRadius: 16, padding: 20, color: '#fff' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <div>
@@ -105,26 +88,6 @@ export default function HomePage() {
       <div style={{ background: '#fff', borderRadius: 16, padding: '8px 16px', marginTop: 12 }}>
         <Row label="今日有效成交" value={`${w.todayValidDeals?.count ?? 0} 笔 / ¥${fen2yuan(w.todayValidDeals?.fen)}`} />
         <Row label="累计有效成交" value={`${w.totalValidDeals?.count ?? 0} 笔 / ¥${fen2yuan(w.totalValidDeals?.fen)}`} />
-      </div>
-
-      <div style={{ background: '#fff', borderRadius: 16, padding: '4px 16px', marginTop: 12 }}>
-        {[
-          ['/distributor', '分佣身份', dist?.tier === 'l1' ? '一级 · 升级/申请进度' : dist?.tier === 'l2' ? '二级 · 升级进度' : '普通用户 · 申请成为分佣用户'],
-          ['/card', '我的手卡', '物料码锁客 · 邀请码发展下线'],
-          ['/rules', '合作规则', '角色比例 · 锁客期 · 分账说明'],
-        ].map(([path, title, desc]) => (
-          <div
-            key={path}
-            onClick={() => nav(path)}
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 0', borderBottom: '1px solid #f2f3f5' }}
-          >
-            <div>
-              <div style={{ fontWeight: 600 }}>{title}</div>
-              <div style={{ fontSize: 12, color: '#999', marginTop: 2 }}>{desc}</div>
-            </div>
-            <RightOutline color="#ccc" />
-          </div>
-        ))}
       </div>
     </div>
   );
