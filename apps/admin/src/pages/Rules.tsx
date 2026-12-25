@@ -173,14 +173,14 @@ export default function RulesPage() {
           </Form.Item>
           <Form.Item
             name="level1Percent"
-            label="一级分佣比例（%）——用户作为直接归属人（买家扫其物料码）时"
+            label="直接分佣比例（%）——用户作为直接归属人（买家扫其物料码）时"
             rules={[{ required: true }, { type: 'number', min: 0, max: 50 }]}
           >
             <InputNumber min={0} max={50} style={{ width: '100%' }} placeholder="如 10" />
           </Form.Item>
           <Form.Item
             name="level2Percent"
-            label="二级分佣比例（%）——其下线锁客产生购买时"
+            label="间接分佣比例（%）——其下线锁客产生购买时"
             rules={[{ required: true }, { type: 'number', min: 0, max: 50 }]}
           >
             <InputNumber min={0} max={50} style={{ width: '100%' }} placeholder="如 5" />
