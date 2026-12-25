@@ -281,35 +281,130 @@ export function recordRegistration(
 
 // ---------- 归属查询 ----------
 
-export function attributionQuery(db: DB, opts: { userId?: string; orderNo?: string }): any {
-  const result: any = { user: null, buyerBinding: null, distributorBinding: null, chain: null };
-  if (opts.userId) {
-    result.user = getUser(db, opts.userId);
-    result.buyerBinding = db
-      .prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'buyer'")
-      .get(opts.userId) ?? null;
-    result.distributorBinding = db
-      .prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'distributor'")
-      .get(opts.userId) ?? null;
-    if (result.user) {
-      const upline = getDistributorUpline(db, opts.userId);
-      result.chain = {
-        owner: result.user,
-        upline,
-        downlines: getDistributorDownlines(db, opts.userId),
+export function attributionQuery(
+  db: DB,
+  opts: { userId?: string; orderNo?: string; visitorId?: string; code?: string }
+): any {
+  const result: any = {
+    queryType: null, // user | code | order | visitor
+    user: null,
+    code: null,
+    codeType: null, // material（物料码/兑换码） | invite（邀请码）
+    card: null, // 卡池记录（该码在 material_cards 里时）
+    buyerBinding: null, // 该用户作为买家的购买归属（归属人是谁）
+    distributorBinding: null, // 该用户的分销上级
+    downlines: [], // 该用户发展的二级下线
+    lockedBuyers: [], // 该用户锁住的买家
+    order: null,
+    commissions: [],
+    scanEvents: [],
+    attempts: [],
+    scanSummary: null,
+  };
+
+  let targetUserId: string | undefined = opts.userId || undefined;
+
+  // ---- 按物料码 / 邀请码查：解析出码主 ----
+  if (opts.code) {
+    const code = String(opts.code).trim();
+    result.queryType = 'code';
+    result.code = code;
+    const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(code) as any;
+    if (card) {
+      result.card = {
+        id: card.id,
+        code: card.code,
+        status: card.status,
+        owner_user_id: card.owner_user_id,
+        batch_id: card.batch_id,
+        claimed_at: card.claimed_at,
       };
     }
+    const byMaterial = db.prepare('SELECT * FROM users WHERE material_code = ?').get(code) as any;
+    if (byMaterial) {
+      result.codeType = 'material';
+      targetUserId = byMaterial.user_id;
+    } else {
+      const byInvite = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(code) as any;
+      if (byInvite) {
+        result.codeType = 'invite';
+        targetUserId = byInvite.user_id;
+      }
+    }
   }
+
+  // ---- 用户维度（直接按编号，或码解析出的码主） ----
+  if (targetUserId) {
+    if (!result.queryType) result.queryType = 'user';
+    result.user = getUser(db, targetUserId);
+    if (result.user) {
+      result.buyerBinding =
+        db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'buyer'").get(targetUserId) ?? null;
+      result.distributorBinding =
+        db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'distributor'").get(targetUserId) ?? null;
+      result.downlines = db
+        .prepare(
+          `SELECT b.*, u.name AS user_name, u.phone AS user_phone, u.distributor_tier, u.role_name
+           FROM bindings b LEFT JOIN users u ON u.user_id = b.user_id
+           WHERE b.inviter_user_id = ? AND b.binding_type = 'distributor' ORDER BY b.id DESC LIMIT 200`
+        )
+        .all(targetUserId);
+      result.lockedBuyers = db
+        .prepare(
+          `SELECT b.*, u.name AS buyer_name, u.phone AS buyer_phone
+           FROM bindings b LEFT JOIN users u ON u.user_id = b.user_id
+           WHERE b.inviter_user_id = ? AND b.binding_type = 'buyer' ORDER BY b.bound_at DESC LIMIT 200`
+        )
+        .all(targetUserId);
+      result.attempts = db
+        .prepare('SELECT * FROM binding_attempts WHERE user_id = ? ORDER BY id DESC LIMIT 50')
+        .all(targetUserId);
+      const sum = db
+        .prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT visitor_id) AS v FROM scan_events WHERE user_id = ?')
+        .get(targetUserId) as any;
+      result.scanSummary = { totalScans: sum.n, totalVisitors: sum.v };
+    }
+  }
+
+  // ---- 订单维度 ----
   if (opts.orderNo) {
+    if (!result.queryType) result.queryType = 'order';
     const order = db.prepare('SELECT * FROM order_snapshots WHERE order_no = ?').get(opts.orderNo) as any;
     if (order) {
       result.order = order;
-      const chain = getBuyerChain(db, order.user_id);
-      result.chain = chain;
       result.commissions = db
         .prepare('SELECT * FROM commissions WHERE order_no = ? ORDER BY level')
         .all(opts.orderNo);
+      result.chain = getBuyerChain(db, order.user_id);
     }
   }
+
+  // ---- 访客维度：扫码记录 + 该访客注册的用户（若有） ----
+  if (opts.visitorId) {
+    if (!result.queryType) result.queryType = 'visitor';
+    result.scanEvents = db
+      .prepare(
+        `SELECT s.*, u.name AS owner_name, u.user_id AS owner_user_id
+         FROM scan_events s LEFT JOIN users u ON u.user_id = s.user_id
+         WHERE s.visitor_id = ? ORDER BY s.ts ASC LIMIT 200`
+      )
+      .all(opts.visitorId);
+    // 访客注册后关联到用户：补查该用户维度信息
+    const reg = db.prepare('SELECT * FROM registration_events WHERE visitor_id = ? LIMIT 1').get(opts.visitorId) as any;
+    if (reg?.user_id && !result.user) {
+      const u = getUser(db, reg.user_id);
+      if (u) {
+        result.user = u;
+        result.buyerBinding =
+          db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'buyer'").get(u.user_id) ?? null;
+        result.distributorBinding =
+          db.prepare("SELECT * FROM bindings WHERE user_id = ? AND binding_type = 'distributor'").get(u.user_id) ?? null;
+        result.attempts = db
+          .prepare('SELECT * FROM binding_attempts WHERE user_id = ? ORDER BY id DESC LIMIT 50')
+          .all(u.user_id);
+      }
+    }
+  }
+
   return result;
 }

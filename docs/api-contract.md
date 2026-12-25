@@ -61,8 +61,8 @@
 - `POST /applications/:id/reject` `{note?}` → 拒绝
 
 ### 归属查询与绑定管理
-- `POST /bindings` `{userId, inviterUserId, reason}` → 留痕补录（仅未绑定用户；已有绑定拒绝并留痕）
-- `GET /attribution?userId=|orderNo=|visitorId=` → 归属链与扫码依据
+- `GET /attribution?code=|userId=|orderNo=|visitorId=` → 归属链与扫码依据（任传其一；`code` = 物料码/邀请码 8 位码，自动识别并解析码主/物料卡）
+  - 返回 `{queryType, user, code, codeType(material|invite), card, buyerBinding, distributorBinding, downlines[], lockedBuyers[], order, commissions[], scanEvents[], attempts[], scanSummary}`
 - `POST /bindings/unbind-distributor` `{userId}` → 管理员解除 L2→L1 分销关系（永久关系仅此入口）
 - `POST /bindings/clean-expired` → 清理过期 buyer 绑定（亦可自动触发）
 

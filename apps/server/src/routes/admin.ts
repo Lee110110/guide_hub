@@ -203,15 +203,17 @@ export function adminRouter(db: DB): express.Router {
   // ---------- 归属查询与留痕修正 ----------
 
   r.get('/attribution', (req, res) => {
-    const { userId, orderNo, visitorId } = req.query as any;
-    if (!userId && !orderNo && !visitorId) {
-      return fail(res, 400, 40001, '请提供用户编号、订单号或访客 ID');
+    const { userId, orderNo, visitorId, code } = req.query as any;
+    if (!userId && !orderNo && !visitorId && !code) {
+      return fail(res, 400, 40001, '请提供用户编号、物料码/邀请码、订单号或访客 ID');
     }
     ok(
       res,
       attributionQuery(db, {
-        userId,
-        orderNo,
+        userId: userId || undefined,
+        orderNo: orderNo || undefined,
+        visitorId: visitorId || undefined,
+        code: code || undefined,
       })
     );
   });
