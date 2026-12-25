@@ -5,6 +5,7 @@ import {
   AppOutline,
   SystemQRcodeOutline,
   PayCircleOutline,
+  UserOutline,
 } from 'antd-mobile-icons';
 import { setToken } from '../api';
 
@@ -16,6 +17,7 @@ export default function AppLayout() {
     { key: '/', title: '钱包', icon: <AppOutline /> },
     { key: '/card', title: '手卡', icon: <SystemQRcodeOutline /> },
     { key: '/orders', title: '订单', icon: <PayCircleOutline /> },
+    { key: '/me', title: '我的', icon: <UserOutline /> },
   ];
 
   const activeKey = tabs.some((t) => t.key === loc.pathname) ? loc.pathname : '/';
