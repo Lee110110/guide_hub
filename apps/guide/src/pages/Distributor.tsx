@@ -189,7 +189,7 @@ export default function DistributorPage() {
       )}
 
       <div style={{ fontSize: 12, color: '#999', marginTop: 12, lineHeight: 1.7 }}>
-        如对身份或比例有疑问，请通过小程序「联系客服」处理。
+        如对身份或比例有疑问，请联系客服处理。
       </div>
     </div>
   );
