@@ -3,7 +3,6 @@ import { TabBar, NavBar } from 'antd-mobile';
 import {
   AppOutline,
   SystemQRcodeOutline,
-  PayCircleOutline,
   UserOutline,
 } from 'antd-mobile-icons';
 
@@ -14,7 +13,6 @@ export default function AppLayout() {
   const tabs = [
     { key: '/', title: '钱包', icon: <AppOutline /> },
     { key: '/card', title: '手卡', icon: <SystemQRcodeOutline /> },
-    { key: '/orders', title: '订单', icon: <PayCircleOutline /> },
     { key: '/me', title: '我的', icon: <UserOutline /> },
   ];
 
@@ -28,7 +26,7 @@ export default function AppLayout() {
         {loc.pathname !== '/' && (
           <NavBar onBack={() => nav('/')}>
             {tabs.find((t) => t.key === loc.pathname)?.title ??
-              ({ '/rules': '合作规则', '/distributor': '分佣身份' } as any)[loc.pathname] ??
+              ({ '/rules': '合作规则', '/distributor': '分佣身份', '/orders': '订单' } as any)[loc.pathname] ??
               ''}
           </NavBar>
         )}

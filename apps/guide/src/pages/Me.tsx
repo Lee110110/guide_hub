@@ -29,6 +29,7 @@ export default function MePage() {
   };
 
   const entries: [string, string, string][] = [
+    ['/orders', '订单', '佣金订单 · 分账状态'],
     [
       '/distributor',
       '分佣身份',
