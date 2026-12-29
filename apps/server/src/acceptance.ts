@@ -132,6 +132,28 @@ async function main() {
   const uB3 = unwrap(await api('GET', `/api/admin/users/${bUserId}`, undefined, admin));
   check('B13', 'B 现在是一级', uB3.user.distributor_tier === 'l1', `tier=${uB3.user?.distributor_tier}`);
 
+  // B14: H5 注册不填兑换码/邀请码 → 审批通过后成为一级分佣用户
+  const sms2 = unwrap(await api('POST', '/api/public/sms-code', { phone: '13800000003' }));
+  const applyL1 = unwrap(await api('POST', '/api/public/apply-card', {
+    name: '直申一级', phone: '13800000003', smsCode: sms2.mockCode, materialCode: '',
+  }));
+  const pend2 = unwrap(await api('GET', '/api/admin/applications?status=pending', undefined, admin));
+  const appL1 = pend2.find((a: any) => a.id === applyL1.id);
+  check(
+    'B14',
+    '无码注册申请 → 识别为一级申请（code_type=none, applied_tier=l1）',
+    appL1 && appL1.code_type === 'none' && appL1.applied_tier === 'l1',
+    `code_type=${appL1?.code_type} applied_tier=${appL1?.applied_tier}`
+  );
+  const approveL1 = unwrap(await api('POST', `/api/admin/applications/${applyL1.id}/approve`, { note: '通过' }, admin));
+  const uL1 = unwrap(await api('GET', `/api/admin/users/${approveL1.user_id}`, undefined, admin));
+  check(
+    'B14',
+    '审批通过 → 成为一级分佣用户（l1_default，无上级）',
+    uL1.user.distributor_tier === 'l1' && uL1.user.role_name === 'l1_default' && !uL1.distributorBinding,
+    `tier=${uL1.user?.distributor_tier} role=${uL1.user?.role_name} binding=${JSON.stringify(uL1.distributorBinding)}`
+  );
+
   server.close();
   db.close();
   for (const s of ['', '-wal', '-shm']) if (fs.existsSync(dbFile + s)) fs.rmSync(dbFile + s);

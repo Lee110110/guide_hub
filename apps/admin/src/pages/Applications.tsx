@@ -32,6 +32,7 @@ export default function ApplicationsPage() {
     const typeLabel =
       r.type === 'driver' ? '注册登记' : r.type === 'upgrade' ? '升级' : '一级分佣';
     const isInvite = r.code_type === 'invite';
+    const isDirectL1 = r.type === 'driver' && r.code_type === 'none';
     const title = approve ? `通过「${displayName(r)}」的${typeLabel}申请？` : `拒绝「${displayName(r)}」的${typeLabel}申请？`;
     let note = '';
     modal.confirm({
@@ -43,18 +44,24 @@ export default function ApplicationsPage() {
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="用户名">{r.applicant_name || '—'}</Descriptions.Item>
               <Descriptions.Item label="手机号">{r.applicant_phone || '—'}</Descriptions.Item>
-              <Descriptions.Item label={isInvite ? '邀请码（一级分佣者）' : '兑换码'}>
-                <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>{' '}
-                {isInvite ? <Tag color="blue">邀请码注册</Tag> : <Tag>兑换码注册</Tag>}
+              <Descriptions.Item label={isInvite ? '邀请码（一级分佣者）' : isDirectL1 ? '兑换码 / 邀请码' : '兑换码'}>
+                {isDirectL1 ? (
+                  <Tag color="gold">未填写（申请一级分佣用户）</Tag>
+                ) : (
+                  <>
+                    <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code || '—'}</span>{' '}
+                    {isInvite ? <Tag color="blue">邀请码注册</Tag> : <Tag>兑换码注册</Tag>}
+                  </>
+                )}
               </Descriptions.Item>
               <Descriptions.Item label="邀请人">
-                {r.type === 'driver'
-                  ? r.code_type === 'invite'
+                {isDirectL1
+                  ? '—'
+                  : isInvite
                     ? r.inviter_name || r.inviter_user_id || '—'
                     : r.inviter_user_id
                       ? `${r.inviter_name || r.inviter_user_id}（审批通过后挂为其二级）`
-                      : '—（无邀请人）'
-                  : '—'}
+                      : '—（无邀请人）'}
               </Descriptions.Item>
               <Descriptions.Item label="服务号关注">
                 {r.openid ? <Tag color="green">已获取 openId</Tag> : <Tag color="orange">未关注（未获取 openId，分账将无法到账）</Tag>}
@@ -63,7 +70,9 @@ export default function ApplicationsPage() {
                 <Descriptions.Item label="通过后">
                   {isInvite
                     ? '创建二级分佣用户并成为邀请码主人（一级）的二级下线；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'
-                    : '创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'}
+                    : isDirectL1
+                      ? '创建一级分佣用户（默认角色 l1_default）；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'
+                      : '创建二级分佣用户并关联该物料码；开通工作台账号（登录名默认手机号，初始密码仅本次展示）'}
                 </Descriptions.Item>
               )}
             </Descriptions>
@@ -92,7 +101,11 @@ export default function ApplicationsPage() {
                 <div style={{ lineHeight: 1.9 }}>
                   <div>
                     用户编号：<b>{out.user_id}</b>
-                    {out.code_type === 'invite' ? '（已绑定为邀请码主人的二级下线）' : `（已关联物料码 ${out.material_code}）`}
+                    {out.code_type === 'invite'
+                      ? '（已绑定为邀请码主人的二级下线）'
+                      : out.code_type === 'none'
+                        ? '（已创建为一级分佣用户）'
+                        : `（已关联物料码 ${out.material_code}）`}
                   </div>
                   <div>工作台登录名：<b>{out.driverAccount.username}</b></div>
                   <div>
@@ -118,7 +131,7 @@ export default function ApplicationsPage() {
     <div>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="三类申请：一级分佣申请（用户在工作台提交）、二级升级申请（达订单数阈值后提交）、注册登记申请（地推员 H5 提交：用户名+手机号+兑换码或邀请码）。通过后自动创建二级分佣用户并开通工作台账号——初始密码仅在通过时展示一次；填的是兑换码则关联物料卡，填的是邀请码则成为邀请码主人（一级）的二级下线。"
+        message="三类申请：一级分佣申请（用户在工作台提交）、二级升级申请（达订单数阈值后提交）、注册登记申请（地推员 H5 提交：用户名+手机号+兑换码或邀请码，码选填）。通过后自动创建分佣用户并开通工作台账号——初始密码仅在通过时展示一次；填兑换码→二级并关联物料卡；填邀请码→二级并成为邀请码主人（一级）的下线；不填码→一级分佣用户。"
       />
       <Segmented
         options={[
@@ -156,13 +169,15 @@ export default function ApplicationsPage() {
           },
           {
             title: '兑换码/邀请码', width: 150,
-            render: (_: any, r: any) =>
-              r.material_code ? (
+            render: (_: any, r: any) => {
+              if (r.type === 'driver' && r.code_type === 'none') return <Tag color="gold">无码 · 申请一级</Tag>;
+              return r.material_code ? (
                 <span>
                   {r.code_type === 'invite' ? <Tag color="blue">邀请码</Tag> : <Tag>兑换码</Tag>}{' '}
                   <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{r.material_code}</span>
                 </span>
-              ) : '—',
+              ) : '—';
+            },
           },
           {
             title: '邀请人', width: 140,

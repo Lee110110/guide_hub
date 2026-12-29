@@ -58,6 +58,7 @@
   - **driver（注册登记）**：创建二级用户（`c-` 前缀 userId、tier=l2、role=l2_default）+ 工作台账号；响应含 `user_id`、`code_type`、`material_code`、`driverAccount {username, initialPassword}`（**初始密码仅本次返回**）
     - `code_type=material`（兑换码/预印物料卡）：`material_code` = 卡码（卡 claimed 关联到新用户）；（promoter 为一级 userId 时）建立分销关系
     - `code_type=invite`（一级邀请码）：`material_code` = 邀请码；新用户自动建立分销关系挂到邀请码主人（一级）名下；自己的物料码自动生成
+    - `code_type=none`（未填码，申请一级）：`material_code` 为空；创建**一级**分佣用户（tier=l1、role=l1_default、物料码自动生成、无上级/无分销关系）
 - `POST /applications/:id/reject` `{note?}` → 拒绝
 
 ### 归属查询与绑定管理
@@ -117,8 +118,8 @@
 ## 三、公开接口 /api/public（免登录）
 
 - `POST /sms-code` `{phone}` → 发送短信验证码（6 位，10 分钟有效，60 秒冷却；mock 模式响应含 `mockCode` 便于联调；`SMS_MODE=provider` 接短信服务商）
-- `POST /apply-card` `{name, phone, smsCode, materialCode, promoter?}` → 地推员 H5 用户注册登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核；`promoter` = 链接 `?p=` 的邀请人标识（可空，为一级 userId 时兑换码注册审批后挂靠其名下）
-  - `materialCode` 为**兑换码或邀请码**（自动识别 `code_type`：命中 material_cards = 兑换码；否则为一级用户的邀请码）
+- `POST /apply-card` `{name, phone, smsCode, materialCode?, promoter?}` → 地推员 H5 用户注册登记 `{id, status: 'pending', followToken}`；进入【申请审批】等待审核；`materialCode` **选填**（兑换码 / 邀请码 / 留空=申请一级，自动识别为 `code_type=material|invite|none`，`applied_tier=l2|l2|l1`）；`promoter` = 链接 `?p=` 的邀请人标识（可空，为一级 userId 时兑换码注册审批后挂靠其名下）
+  - `materialCode` 为**兑换码或邀请码或留空**（自动识别 `code_type`：命中 material_cards = 兑换码；否则为一级用户的邀请码；**留空 = 申请一级分佣用户**）
   - 校验：短信验证码（一次性，验证后失效）、用户名≥2 字、11 位手机号、兑换码存在且未关联/未作废（或邀请码存在且主人为一级）、同手机号/同码无待审申请；同 IP 10 分钟限 20 次
 - `GET /follow-qr?token=<followToken>` → `{bound: false, mode: 'mock'|'wechat', qrUrl}` 关注服务号二维码（已关注返回 `{bound: true}`）
 - `GET /apply-status?token=<followToken>` → `{status, openidBound}`（H5 轮询用）

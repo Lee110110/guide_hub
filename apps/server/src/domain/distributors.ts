@@ -244,8 +244,11 @@ export function createApplication(db: DB, input: {
   return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
 }
 
-/** 注册申请（地推员 H5 公开提交）：用户名 + 手机号（短信验证码校验在路由层）+ 兑换码/邀请码
- *  码类型自动识别：material_cards 表命中 = 兑换码（预印物料卡）；否则按一级用户的邀请码（users.invite_code）处理 */
+/** 注册申请（地推员 H5 公开提交）：用户名 + 手机号（短信验证码校验在路由层）+ 兑换码/邀请码（选填）
+ *  码类型自动识别：
+ *  - 命中 material_cards = 兑换码（预印物料卡）→ 审批后成为二级并关联物料卡
+ *  - 命中一级用户的邀请码（users.invite_code）→ 审批后成为二级并挂到邀请码主人名下
+ *  - 不填码 → 申请成为一级分佣用户（code_type=none，applied_tier=l1） */
 export function createDriverApplication(db: DB, input: {
   name: string; phone: string; materialCode: string; promoter?: string;
 }): any {
@@ -254,29 +257,36 @@ export function createDriverApplication(db: DB, input: {
   const code = String(input.materialCode ?? '').trim();
   if (name.length < 2) throw new Error('请填写用户名（至少 2 个字）');
   if (!/^1\d{10}$/.test(phone)) throw new Error('请填写正确的 11 位手机号');
-  if (!code) throw new Error('请填写兑换码或邀请码');
-  let codeType: 'material' | 'invite' = 'material';
-  const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(code) as any;
-  if (card) {
-    if (card.status === 'claimed') throw new Error('该兑换码已被关联');
-    if (card.status === 'disabled') throw new Error('该兑换码已作废');
-  } else {
-    const inviter = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(code) as any;
-    if (!inviter) throw new Error('兑换码/邀请码不存在，请核对后重新输入');
-    if (inviter.distributor_tier !== 'l1') throw new Error('该邀请码不是一级分佣用户的邀请码，无法用于注册');
-    codeType = 'invite';
+  let codeType: 'material' | 'invite' | 'none' = 'none';
+  if (code) {
+    codeType = 'material';
+    const card = db.prepare('SELECT * FROM material_cards WHERE code = ?').get(code) as any;
+    if (card) {
+      if (card.status === 'claimed') throw new Error('该兑换码已被关联');
+      if (card.status === 'disabled') throw new Error('该兑换码已作废');
+    } else {
+      const inviter = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(code) as any;
+      if (!inviter) throw new Error('兑换码/邀请码不存在，请核对后重新输入');
+      if (inviter.distributor_tier !== 'l1') throw new Error('该邀请码不是一级分佣用户的邀请码，无法用于注册');
+      codeType = 'invite';
+    }
   }
-  // 防重复提交：同手机号或同码已有待审核申请
-  const pend = db
-    .prepare("SELECT * FROM distributor_applications WHERE type = 'driver' AND status = 'pending' AND (applicant_phone = ? OR material_code = ?)")
-    .get(phone, code) as any;
+  // 防重复提交：同手机号已有待审核申请；有码时同码也防重复（空码不参与比较，否则 ''='' 误伤）
+  const pend = code
+    ? (db
+        .prepare("SELECT * FROM distributor_applications WHERE type = 'driver' AND status = 'pending' AND (applicant_phone = ? OR material_code = ?)")
+        .get(phone, code) as any)
+    : (db
+        .prepare("SELECT * FROM distributor_applications WHERE type = 'driver' AND status = 'pending' AND applicant_phone = ?")
+        .get(phone) as any);
   if (pend) throw new Error(pend.applicant_phone === phone ? '该手机号已有待审核的申请，请耐心等待' : '该兑换码/邀请码已有待审核的申请');
 
+  const appliedTier = codeType === 'none' ? 'l1' : 'l2';
   const followToken = randCode(12);
   const info = db.prepare(
     `INSERT INTO distributor_applications (user_id, type, applied_tier, status, reason, applicant_name, applicant_phone, material_code, code_type, promoter, follow_token, created_at)
-     VALUES ('', 'driver', 'l2', 'pending', '', ?, ?, ?, ?, ?, ?, ?)`
-  ).run(name, phone, code, codeType, String(input.promoter ?? '').trim().slice(0, 64), followToken, nowTs());
+     VALUES ('', 'driver', ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?)`
+  ).run(appliedTier, name, phone, code, codeType, String(input.promoter ?? '').trim().slice(0, 64), followToken, nowTs());
   return db.prepare('SELECT * FROM distributor_applications WHERE id = ?').get(Number(info.lastInsertRowid));
 }
 
@@ -304,10 +314,12 @@ export function reviewApplication(db: DB, id: number, approve: boolean, note: st
     let createdUserId: string | null = null;
 
     if (approve && app.type === 'driver') {
-      // ---- 注册申请审批通过：建二级用户 + 工作台账号
-      // code_type=material：预印物料卡兑换码 → 关联物料码（卡码成为其物料码）
-      // code_type=invite：一级分佣者的邀请码 → 成为其二级下线（永久分销关系），物料码自动生成
-      const codeType: 'material' | 'invite' = app.code_type === 'invite' ? 'invite' : 'material';
+      // ---- 注册申请审批通过：建分佣用户 + 工作台账号
+      // code_type=material：预印物料卡兑换码 → 二级，关联物料码（卡码成为其物料码）
+      // code_type=invite：一级分佣者的邀请码 → 二级，成为其二级下线（永久分销关系），物料码自动生成
+      // code_type=none：未填码 → 一级分佣用户（默认角色 l1_default），物料码自动生成
+      const codeType: 'material' | 'invite' | 'none' =
+        app.code_type === 'invite' ? 'invite' : app.code_type === 'none' ? 'none' : 'material';
       let card: any = null;
       let inviterUserId: string | null = null;
       if (codeType === 'material') {
@@ -315,12 +327,14 @@ export function reviewApplication(db: DB, id: number, approve: boolean, note: st
         if (!card) throw new Error('物料卡不存在');
         if (card.status === 'claimed') throw new Error('该物料卡已被其他用户关联');
         if (card.status === 'disabled') throw new Error('该物料卡已作废');
-      } else {
+      } else if (codeType === 'invite') {
         const inviter = db.prepare('SELECT * FROM users WHERE invite_code = ?').get(app.material_code) as any;
         if (!inviter) throw new Error('邀请码不存在');
         if (inviter.distributor_tier !== 'l1') throw new Error('该邀请码已不是一级分佣用户，无法建立分销关系');
         inviterUserId = inviter.user_id;
       }
+      const tier = codeType === 'none' ? 'l1' : 'l2';
+      const roleName = codeType === 'none' ? 'l1_default' : 'l2_default';
 
       const phone = app.applicant_phone as string;
       if (db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone)) {
@@ -350,8 +364,8 @@ export function reviewApplication(db: DB, id: number, approve: boolean, note: st
       }
       db.prepare(
         `INSERT INTO users (user_id, name, phone, openid, invite_code, material_code, distributor_tier, role_name, cooperation_status, registered_at, created_at)
-         VALUES (?,?,?,?,?,?, 'l2', 'l2_default', 'active', ?, ?)`
-      ).run(userId, app.applicant_name || phone, phone, app.openid || null, inviteCode, ownMaterialCode, now, now);
+         VALUES (?,?,?,?,?,?,?,?, 'active', ?, ?)`
+      ).run(userId, app.applicant_name || phone, phone, app.openid || null, inviteCode, ownMaterialCode, tier, roleName, now, now);
       db.prepare('INSERT OR IGNORE INTO user_balances (user_id, updated_at) VALUES (?, ?)').run(userId, now);
 
       if (codeType === 'material') {

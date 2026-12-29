@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Input, Button, Toast, Result } from 'antd-mobile';
 import { api } from '../api';
 
-// 地推员 H5（免登录公开页）：用户填写用户名/手机号（短信验证）/兑换码或邀请码 → 提交进入后台【申请审批】
-// 兑换码 = 预印物料卡（地推司机注册）；邀请码 = 一级分佣者招募二级（两种均需管理员审核通过）
+// 地推员 H5（免登录公开页）：用户填写用户名/手机号（短信验证）/兑换码或邀请码（选填）→ 提交进入后台【申请审批】
+// 兑换码 = 预印物料卡（审批后二级+关联物料卡）；邀请码 = 一级分佣者招募二级（审批后二级+挂靠）；不填 = 申请一级（审批后一级）
 // 提交后弹出「关注听着游服务号」二维码 → 识别关注后获取用户 openId（分账收款方）
 // 链接可带 ?p=地推员标识 用于来源追踪；审核通过后平台为用户开通分佣工作台账号
 export default function ApplyCardPage() {
@@ -55,7 +55,6 @@ export default function ApplyCardPage() {
     if (name.trim().length < 2) { Toast.show('请填写用户名（至少 2 个字）'); return; }
     if (!/^1\d{10}$/.test(phone.trim())) { Toast.show('请填写正确的 11 位手机号'); return; }
     if (!/^\d{6}$/.test(smsCode.trim())) { Toast.show('请填写 6 位短信验证码'); return; }
-    if (!materialCode.trim()) { Toast.show('请填写兑换码或邀请码'); return; }
     setLoading(true);
     try {
       const r = await api('POST', '/api/public/apply-card', {
@@ -212,7 +211,7 @@ export default function ApplyCardPage() {
           />
         </div>
         <div style={{ marginBottom: 16 }}>
-          <div style={{ color: '#666', fontSize: 13, marginBottom: 6 }}>兑换码 / 邀请码</div>
+          <div style={{ color: '#666', fontSize: 13, marginBottom: 6 }}>兑换码 / 邀请码（选填）</div>
           <Input
             value={materialCode}
             onChange={(v) => setMaterialCode(v.toLowerCase())}
@@ -221,8 +220,9 @@ export default function ApplyCardPage() {
             maxLength={16}
             style={{ fontFamily: 'monospace' }}
           />
-          <div style={{ color: '#999', fontSize: 12, marginTop: 6 }}>
-            地推用户请填实体卡片二维码下方的兑换码；二级分佣者注册请填写一级分佣者提供的邀请码。
+          <div style={{ color: '#999', fontSize: 12, marginTop: 6, lineHeight: 1.7 }}>
+            地推用户请填实体卡片二维码下方的兑换码；二级分佣者注册请填写一级分佣者提供的邀请码；
+            <b>不填则申请成为一级分佣用户</b>（需平台审核）。
           </div>
         </div>
         <Button color="primary" block size="large" loading={loading} onClick={submit}>

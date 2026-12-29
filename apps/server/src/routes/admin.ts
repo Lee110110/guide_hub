@@ -636,11 +636,13 @@ export function adminRouter(db: DB): express.Router {
          ${cond} ORDER BY a.created_at DESC LIMIT 200`
       )
       .all(...params) as any[];
-    // 解析「邀请人」：邀请码注册 = 邀请码主人；兑换码注册 = ?p= 指定的一级（可空）
+    // 解析「邀请人」：邀请码注册 = 邀请码主人；兑换码注册 = ?p= 指定的一级（可空）；无码申请一级 = 无
     for (const r of rows) {
       if (r.type !== 'driver') continue;
       let inv: any = null;
-      if (r.code_type === 'invite') {
+      if (r.code_type === 'none') {
+        inv = null;
+      } else if (r.code_type === 'invite') {
         inv = db.prepare('SELECT user_id, name, distributor_tier FROM users WHERE invite_code = ?').get(r.material_code) ?? null;
       } else if (r.promoter) {
         inv = db.prepare('SELECT user_id, name, distributor_tier FROM users WHERE user_id = ?').get(r.promoter) ?? null;
