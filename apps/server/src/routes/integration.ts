@@ -6,6 +6,7 @@ import { recordScan, bindBuyer, recordRegistration, attributionQuery } from '../
 import { onOrderPaid, markOrderFlag } from '../domain/orders.js';
 import { refundFromIntegration } from '../domain/afterSales.js';
 import { z } from 'zod';
+import { getOrderCommission, getCommissionSummary } from '../domain/commissionRead.js';
 
 export function integrationRouter(db: DB): express.Router {
   const r = express.Router();
@@ -86,6 +87,38 @@ export function integrationRouter(db: DB): express.Router {
 
   r.get('/order/:orderNo', (req, res) => {
     ok(res, attributionQuery(db, { orderNo: req.params.orderNo }));
+  });
+
+  // ---------- 佣金只读回读（供运营后台「收支概览」定时拉取） ----------
+
+  // 单笔订单佣金（含 L1/L2 明细、状态、应付/已付金额）
+  r.get('/commissions', (req, res) => {
+    const orderNo = String(req.query.orderNo ?? '').trim();
+    if (!orderNo) return fail(res, 400, 40001, '缺少 orderNo');
+    ok(res, getOrderCommission(db, orderNo));
+  });
+
+  // 区间（paid_at，毫秒）或指定订单号集合 佣金汇总 + 按订单行（分页）
+  r.get('/commissions/summary', (req, res) => {
+    const fromRaw = req.query.from !== undefined && req.query.from !== '' ? Number(req.query.from) : undefined;
+    const toRaw = req.query.to !== undefined && req.query.to !== '' ? Number(req.query.to) : undefined;
+    const orderNos = req.query.orderNos
+      ? String(req.query.orderNos)
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean)
+      : [];
+    if (orderNos.length > 200) return fail(res, 400, 40001, 'orderNos 一次最多 200 个');
+    ok(
+      res,
+      getCommissionSummary(db, {
+        from: fromRaw,
+        to: toRaw,
+        orderNos,
+        page: Number(req.query.page) || 1,
+        pageSize: Number(req.query.pageSize) || 50,
+      })
+    );
   });
 
   return r;
