@@ -140,6 +140,9 @@
 | `POST /order-benefit-opened` / `order-channel-settled` / `order-listen-started` `{orderNo}` | 各标记事件 | 触发结算评估/推荐质量口径 |
 | `POST /order-refund` `{orderNo, type, refundFen, reason}` | 退款成功 | 冻结+整单撤销+分账回退 |
 | `GET /order/:orderNo` | 归属核对 | 订单归属与佣金 |
+| `GET /commissions?orderNo=` | 佣金回读（只读） | 单笔订单佣金视图：`{orderNo, order(快照), status(订单级合并状态), commissionTotalFen(应付=非撤销佣金合计), commissionPaidFen(已付=已分账合计), items[{commissionNo, level, beneficiaryUserId, beneficiaryRole, baseFen, levelBps, amountFen, status, rawStatus, frozenReason, updatedAt}]}` |
+| `GET /commissions/summary?from=&to=&orderNos=&page=&pageSize=` | 佣金回读（只读） | 区间（`paid_at` 毫秒，`from` 含/`to` 不含）或指定订单号集合（`orderNos` 逗号分隔，≤200）的佣金汇总：`{summary:{orderCount, byStatus:{状态:{count,amountFen}}, payableFen, paidFen}, list[订单级视图同单笔], total, page, pageSize}`；按状态汇总覆盖全部筛选订单，列表分页（pageSize 默认 50，最大 200） |
+> 佣金只读回读接口供听着游运营后台「收支概览」定时拉取，**只读不写**，不改变任何佣金状态。状态映射：`pending_settle→PENDING / sharing→SETTLING / shared→SETTLED / share_failed→FAILED / frozen→FROZEN / revoked→REVOKED / pending_deduct→OFFSET`；订单级状态合并优先级 OFFSET > FAILED > FROZEN > SETTLING > PENDING > SETTLED，全撤销=REVOKED，无佣金=NONE。
 
 ## 附录：状态枚举
 
@@ -150,7 +153,7 @@
 | 工作台账号 | `enabled` / `disabled` |
 | 绑定类型 | `buyer` 购买归属（锁客期）/ `distributor` 分销关系（永久） |
 | 角色/规则状态 | `active` / `inactive` |
-| 申请 | `pending` / `approved` / `rejected`；类型 `new`（直接申请一级）/ `upgrade`（二级升级） |
+| 申请 | `pending` / `approved` / `rejected`；类型 `new`（工作台直接申请一级）/ `upgrade`（二级升级）/ `driver`（注册登记，地推员 H5 提交，`code_type` = `material` 兑换码 / `invite` 邀请码 / `none` 无码申请一级） |
 | 佣金状态 | `pending_settle` 待结算 / `sharing` 分账中 / `shared` 已分账 / `share_failed` 分账失败 / `frozen` 冻结 / `revoked` 已撤销 / `pending_deduct` 待抵扣 |
 | 售后状态 | `processing` / `completed` / `cancelled` |
 | 商品类型 | `base` 单景区导览 / `membership` 全国会员 / `theme` 主题讲解 |

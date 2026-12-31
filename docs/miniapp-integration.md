@@ -37,6 +37,7 @@
 | 2 | 用户身份映射 | 注册时调 `user-registered` 带 `openid`（guide-hub 建立 user→openId 映射，分账接收方依据） |
 | 3 | 双码查询 | 用户登录后可查自己的双码：guide-hub `GET /api/guide/me` 返回 `inviteCode`/`materialCode`（需先在后台为其开通工作台账号） |
 | 4 | 订单事件补发机制 | 支付/退款/权益/渠道结算/收听五类事件建议落本地 outbox 表后转发，避免回调重试丢失（guide-hub 侧 order-paid 幂等，可安全重发） |
+| 5 | 运营后台「收支概览」定时拉取佣金 | 调 guide-hub 只读接口 `GET /api/integration/commissions?orderNo=`（单笔）与 `GET /api/integration/commissions/summary?from=&to=&orderNos=`（区间/指定订单汇总）；只读，不改任何状态 |
 
 ## 3. 上线顺序
 
